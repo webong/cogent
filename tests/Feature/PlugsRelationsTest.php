@@ -320,3 +320,83 @@ it('does not touch the database when there is nothing to hydrate', function (): 
 
     expect($queries())->toBe(0);
 });
+
+it('collects already-loaded related models into a single collection', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+    $collection->first()->setRelation('author', User::query()->find($author->id));
+    $collection->last()->setRelation('author', User::query()->find($author->id));
+
+    $loaded = $collection->loaded('author');
+
+    expect($loaded)->toHaveCount(1)
+        ->and($loaded->first()->is($author))->toBeTrue();
+});
+
+it('collects every distinct related model when they differ', function (): void {
+    $first = User::query()->create(['name' => 'Ada']);
+    $second = User::query()->create(['name' => 'Grace']);
+
+    createPosts($first, 1);
+    createPosts($second, 1);
+
+    $collection = Post::query()->orderBy('id')->get();
+    $collection->first()->setRelation('author', $first);
+    $collection->last()->setRelation('author', $second);
+
+    expect($collection->loaded('author'))->toHaveCount(2)
+        ->and($collection->loaded('author')->first()->name)->toBe('Ada')
+        ->and($collection->loaded('author')->last()->name)->toBe('Grace');
+});
+
+it('walks a nested relation path when loading', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $post = createPosts($author, 1)->first();
+    createComments($post, 2);
+
+    $collection = Post::query()->whereKey([$post->id])->get();
+    $collection->first()->load('comments.post');
+
+    expect($collection->loaded('comments.post'))->toHaveCount(1)
+        ->and($collection->loaded('comments.post')->first()->is($post))->toBeTrue();
+});
+
+it('returns an empty collection when nothing is loaded', function (): void {
+    createPosts(User::query()->create(['name' => 'Ada']), 2);
+
+    $collection = Post::query()->get();
+
+    expect($collection->loaded('author'))->toBeInstanceOf(\Illuminate\Database\Eloquent\Collection::class)
+        ->and($collection->loaded('author'))->toBeEmpty();
+});
+
+it('deduplicates shared relation instances across the collection', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+    $collection->first()->setRelation('author', User::query()->find($author->id));
+    $collection->last()->setRelation('author', User::query()->find($author->id));
+
+    expect($collection->first()->getRelation('author'))->not->toBe($collection->last()->getRelation('author'));
+
+    $collection->deduplicateLoadedRelation('author');
+
+    expect($collection->first()->getRelation('author'))->toBe($collection->last()->getRelation('author'))
+        ->and($collection->first()->getRelation('author')->is($author))->toBeTrue();
+});
+
+it('deduplicates models inside a loaded has-many relation', function (): void {
+    $comment = new Comment(['body' => 'Shared']);
+    $posts = createPosts(User::query()->create(['name' => 'Ada']), 2);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+    $collection->each->setRelation('comments', new CommentCollection([$comment]));
+
+    $collection->deduplicateLoadedRelation('comments');
+
+    expect($collection->first()->getRelation('comments')->first())
+        ->toBe($collection->last()->getRelation('comments')->first());
+});

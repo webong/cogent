@@ -87,3 +87,89 @@ it('refuses a negative cap', function (): void {
         cap: -1,
     ))->toThrow(InvalidArgumentException::class, '$countCap must be null or a non-negative integer.');
 });
+
+it('countUpTo() returns the actual count when below the cap', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $post = createPosts($author, 1)->first();
+
+    createComments($post, 2);
+
+    $count = app(EloquentBatchCounter::class)->countUpTo(
+        query: Comment::query()->where('post_id', $post->id),
+        cap: 10,
+    );
+
+    expect($count)->toBe(2);
+});
+
+it('countUpTo() returns the cap when the actual count exceeds it', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $post = createPosts($author, 1)->first();
+
+    createComments($post, 5);
+
+    $count = app(EloquentBatchCounter::class)->countUpTo(
+        query: Comment::query()->where('post_id', $post->id),
+        cap: 3,
+    );
+
+    expect($count)->toBe(3);
+});
+
+it('countUpTo() returns zero for a cap of zero', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $post = createPosts($author, 1)->first();
+
+    createComments($post, 5);
+
+    $count = app(EloquentBatchCounter::class)->countUpTo(
+        query: Comment::query()->where('post_id', $post->id),
+        cap: 0,
+    );
+
+    expect($count)->toBe(0);
+});
+
+it('countUpTo() refuses a negative cap', function (): void {
+    expect(fn () => app(EloquentBatchCounter::class)->countUpTo(
+        query: Comment::query(),
+        cap: -1,
+    ))->toThrow(InvalidArgumentException::class, '$countCap must be null or a non-negative integer.');
+});
+
+it('count() with a cap caps counts per parent and marks truncation', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 5);
+    createComments($posts->last(), 1);
+
+    $result = app(EloquentBatchCounter::class)->count(
+        query: Comment::query(),
+        groupBy: (new Comment)->qualifyColumn('post_id'),
+        parentIds: $posts->modelKeys(),
+        cap: 3,
+    );
+
+    expect($result->countFor($posts->first()->id))->toBe(3)
+        ->and($result->isTruncated($posts->first()->id))->toBeTrue()
+        ->and($result->countFor($posts->last()->id))->toBe(1)
+        ->and($result->isTruncated($posts->last()->id))->toBeFalse();
+});
+
+it('count() with a cap still returns zero for parents without rows', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 3);
+
+    $result = app(EloquentBatchCounter::class)->count(
+        query: Comment::query(),
+        groupBy: (new Comment)->qualifyColumn('post_id'),
+        parentIds: $posts->modelKeys(),
+        cap: 10,
+    );
+
+    expect($result->countFor($posts->last()->id))->toBe(0)
+        ->and($result->isTruncated($posts->last()->id))->toBeFalse();
+});

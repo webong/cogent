@@ -4,6 +4,10 @@
 
 ### Added
 - `#[WithResponse]` attribute — per-property HTTP response serialization control (`resource`, `wrap`, `with`, `appends`, `hidden`, `visible`), applied by `BroadcastsResources` and `SerializesPreparedModels`
+- `EloquentBatchCounter::countUpTo()` — count a scoped query without scanning more than `cap` rows via a `LIMIT` subquery
+- `EloquentBatchCounter::count()` capped mode — per-parentId `UNION ALL` of bounded subqueries (`LIMIT cap + 1`), so capped counting never scans more than `cap + 1` rows per parent
+- `PlugsRelations::loaded(string $relation)` — collect already-loaded related models across the collection into a single deduplicated collection, walking nested relation paths
+- `PlugsRelations::deduplicateLoadedRelation(string $relation)` — collapse duplicate already-loaded relation instances to a single canonical model instance
 - `Collection::macro('toResourceCollection')` — build a preparing resource collection from any Eloquent collection
 - `config/cogent.php` — configurable cache surfaces with domains, registry, and per-surface enabled/TTL
 - `CogentCacheNameBuilder` — CRM-style cache key/tag construction (`cogent:{domain}:{surface}:...`)

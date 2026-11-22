@@ -122,6 +122,70 @@ trait PlugsRelations
     }
 
     /**
+     * Collect already-loaded related models from every model in the collection
+     * into a single collection, deduplicated by canonical identity, without
+     * issuing additional queries.
+     *
+     * The relation may be nested, e.g. 'channel.contacts', in which case the
+     * graph is walked one step at a time.
+     *
+     * @return EloquentCollection<int, Model>
+     */
+    public function loaded(string $relation): EloquentCollection
+    {
+        $canonical = [];
+        $models = [];
+
+        foreach ($this->collectLoadedRelationModels($this->all(), explode('.', $relation)) as $model) {
+            $key = $model::class.':'.(string) $model->getKey();
+
+            if (! isset($canonical[$key])) {
+                $canonical[$key] = true;
+                $models[] = $model;
+            }
+        }
+
+        return $this->newLoadedCollection($models);
+    }
+
+    /**
+     * Collapse duplicate already-loaded relation instances across all models
+     * in the collection, so one model is never held twice and mutations to
+     * one copy are visible everywhere.
+     */
+    public function deduplicateLoadedRelation(string $relation): static
+    {
+        $canonical = [];
+
+        foreach ($this as $model) {
+            if (! $model->relationLoaded($relation)) {
+                continue;
+            }
+
+            $related = $model->getRelation($relation);
+
+            if ($related instanceof Model) {
+                $model->setRelation($relation, $this->canonicalModel($related, $canonical));
+
+                continue;
+            }
+
+            if ($related instanceof EloquentCollection) {
+                $model->setRelation(
+                    $relation,
+                    $related->isNotEmpty()
+                        ? $related->first()->newCollection(
+                            $related->map(fn (Model $item): Model => $this->canonicalModel($item, $canonical))->all()
+                        )
+                        : $related,
+                );
+            }
+        }
+
+        return $this;
+    }
+
+    /**
      * Attach cached related models to every model in the collection.
      *
      * @param  class-string<Model>  $relatedClass
@@ -438,5 +502,70 @@ trait PlugsRelations
         }
 
         return $index;
+    }
+
+    /**
+     * Walk the relation graph, collecting every already-loaded related model.
+     *
+     * @param  list<Model>  $models
+     * @param  list<string>  $path
+     * @return list<Model>
+     */
+    private function collectLoadedRelationModels(array $models, array $path): array
+    {
+        if ($path === []) {
+            return $models;
+        }
+
+        $relation = array_shift($path);
+        $collected = [];
+
+        foreach ($models as $model) {
+            if (! $model->relationLoaded($relation)) {
+                continue;
+            }
+
+            $related = $model->getRelation($relation);
+
+            if ($related instanceof Model) {
+                $collected[] = $related;
+            } elseif ($related instanceof EloquentCollection) {
+                foreach ($related->all() as $item) {
+                    $collected[] = $item;
+                }
+            }
+        }
+
+        return $this->collectLoadedRelationModels($collected, $path);
+    }
+
+    /**
+     * @param  list<Model>  $models
+     * @return EloquentCollection<int, Model>
+     */
+    private function newLoadedCollection(array $models): EloquentCollection
+    {
+        if ($models === []) {
+            return new EloquentCollection;
+        }
+
+        return $models[0]->newCollection($models);
+    }
+
+    /**
+     * Return the canonical instance for a model, remembering it so every
+     * reference to the same underlying row points at the same object.
+     *
+     * @param  array<string, Model>  $canonical
+     */
+    private function canonicalModel(Model $model, array &$canonical): Model
+    {
+        $key = $model::class.':'.(string) $model->getKey();
+
+        if (! isset($canonical[$key])) {
+            $canonical[$key] = $model;
+        }
+
+        return $canonical[$key];
     }
 }

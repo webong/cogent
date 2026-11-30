@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Webong\Cogent\Contracts\ParentCounts;
 use Webong\Cogent\Support\BatchCountResult;
 use Webong\Cogent\Support\EloquentBatchCounter;
 
@@ -85,10 +86,15 @@ trait BatchesRelations
      * Pass a cap to clamp the value, and truncatedAttribute to record which counts
      * were clamped so a UI can show "100+".
      *
+     * Parent rows may be passed instead of IDs via `$parents`. When rows are used,
+     * `$parentKey` names the column inside each row, `$casts` applies per-column
+     * casts to the extracted key, and `$partitionBy` splits parents into partition
+     * groups that are forwarded to the constraints closure.
+     *
      * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  Builder<TRelatedModel>  $query
-     * @param  (Closure(Builder<TRelatedModel>): (Builder<TRelatedModel>|void))|null  $constraints
+     * @param  (Closure(Builder<TRelatedModel>): (Builder<TRelatedModel>|void))|(Closure(Builder<TRelatedModel>, string, int|string, ?int): (Builder<TRelatedModel>|void))|null  $constraints
      */
     public function batchAggregateCount(
         string $attribute,
@@ -101,6 +107,10 @@ trait BatchesRelations
         ?string $cacheKey = null,
         int|DateTimeInterface|null $ttl = null,
         ?string $cacheContext = null,
+        // Parent-row / cast / partition support (issue #12)
+        ?array $parents = null,
+        array $casts = [],
+        ?Closure $partitionBy = null,
     ): BatchCountResult {
         if ($cap !== null && $cap < 0) {
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
@@ -123,46 +133,135 @@ trait BatchesRelations
 
         $parentKey ??= $first->getKeyName();
 
-        /** @var list<int|string> $ids */
-        $ids = $this->pluck($parentKey)
-            ->filter(static fn (mixed $id): bool => $id !== null)
-            ->uniqueStrict()
-            ->values()
-            ->all();
+        // Resolve the per-model parent key. When $parents is supplied (rows or IDs)
+        // use it; otherwise fall back to the model's own attribute. Casts are
+        // applied per the $casts map so keys match what the counter stores.
+        $modelKeys = [];
+        foreach ($this as $index => $model) {
+            $rawKey = $parents[$index] ?? $model->getAttribute($parentKey);
+
+            if (is_array($rawKey)) {
+                $rawKey = $rawKey[$parentKey] ?? null;
+            }
+
+            $modelKeys[$index] = $this->castParentKey($rawKey, $casts[$parentKey] ?? null);
+        }
+
+        // Unique non-null keys for the counter query.
+        $ids = array_values(array_unique(array_filter($modelKeys, fn ($key) => $key !== null), SORT_REGULAR));
 
         if ($ids === []) {
             $result = BatchCountResult::empty();
-            $this->applyBatchCountResult($attribute, $result, $cap, $parentKey, $truncatedAttribute);
+            $this->applyBatchCountResult($attribute, $result, $cap, $modelKeys, $truncatedAttribute);
 
             return $result;
         }
 
-        $result = Container::getInstance()->make(EloquentBatchCounter::class)->count(
-            query: $query,
-            groupBy: $query->getModel()->qualifyColumn($groupBy),
-            parentIds: $ids,
-            cap: $cap,
-            constraints: $constraints,
-            cacheKey: $cacheKey,
-            ttl: $ttl,
-            cacheContext: $cacheContext,
-        );
+        $qualifiedGroupBy = $query->getModel()->qualifyColumn($groupBy);
+        $constraintsWithPartition = $constraints !== null && $partitionBy !== null
+            ? static function (Builder $query) use ($constraints, $qualifiedGroupBy, $cap): void {
+                // The partition is resolved per-parent in the caller; here we
+                // pass a placeholder that the per-partition call overrides.
+                $constraints($query, $qualifiedGroupBy, '', $cap);
+            }
+        : $constraints;
 
-        $this->applyBatchCountResult($attribute, $result, $cap, $parentKey, $truncatedAttribute);
+        if ($partitionBy !== null) {
+            // Group models by partition and run one count query per partition so
+            // each constraints closure receives the correct partition value.
+            $partitionGroups = [];
+            foreach ($this as $index => $model) {
+                $row = $parents[$index] ?? [];
+                $partition = is_array($row) ? ($partitionBy)($row) : '';
+                $partitionGroups[$partition][] = $index;
+            }
+
+            $mergedCounts = new Collection;
+            $mergedTruncated = new Collection;
+
+            foreach ($partitionGroups as $partition => $indices) {
+                $partitionKeys = array_filter(
+                    array_intersect_key($modelKeys, array_flip($indices)),
+                    fn ($key) => $key !== null,
+                );
+                $partitionIds = array_values(array_unique($partitionKeys, SORT_REGULAR));
+
+                if ($partitionIds === []) {
+                    continue;
+                }
+
+                $partitionResult = Container::getInstance()->make(EloquentBatchCounter::class)->count(
+                    query: $query,
+                    groupBy: $qualifiedGroupBy,
+                    parentIds: $partitionIds,
+                    cap: $cap,
+                    constraints: $constraints !== null
+                        ? static function (Builder $q) use ($constraints, $qualifiedGroupBy, $partition, $cap): void {
+                            $constraints($q, $qualifiedGroupBy, $partition, $cap);
+                        }
+                    : null,
+                    cacheKey: $cacheKey,
+                    ttl: $ttl,
+                    cacheContext: $cacheContext,
+                );
+
+                foreach ($partitionResult->counts() as $key => $value) {
+                    $mergedCounts->put($key, $value);
+                }
+                foreach ($partitionResult->truncated() as $key => $value) {
+                    $mergedTruncated->put($key, $value);
+                }
+            }
+
+            $result = new BatchCountResult($mergedCounts, $mergedTruncated);
+        } else {
+            $result = Container::getInstance()->make(EloquentBatchCounter::class)->count(
+                query: $query,
+                groupBy: $qualifiedGroupBy,
+                parentIds: $ids,
+                cap: $cap,
+                constraints: $constraintsWithPartition,
+                cacheKey: $cacheKey,
+                ttl: $ttl,
+                cacheContext: $cacheContext,
+            );
+        }
+
+        $this->applyBatchCountResult($attribute, $result, $cap, $modelKeys, $truncatedAttribute);
 
         return $result;
     }
 
+    /**
+     * Cast a parent key value according to a cast type.
+     *
+     * Supported casts: `int`, `integer`, `string`, `ulid`. Unknown casts pass
+     * the value through unchanged.
+     */
+    private function castParentKey(mixed $value, ?string $cast): mixed
+    {
+        if ($value === null || $cast === null) {
+            return $value;
+        }
+
+        return match (mb_strtolower($cast)) {
+            'int', 'integer' => (int) $value,
+            'string' => (string) $value,
+            'ulid' => (string) $value,
+            default => $value,
+        };
+    }
+
     protected function applyBatchCountResult(
         string $attribute,
-        BatchCountResult $result,
+        ParentCounts $result,
         ?int $cap,
-        string $parentKey,
+        array $parentKeys,
         ?string $truncatedAttribute = null,
     ): void {
-        foreach ($this as $model) {
+        foreach ($this as $index => $model) {
             /** @var Model $model */
-            $key = $model->getAttribute($parentKey);
+            $key = $parentKeys[$index] ?? null;
             if ($key === null) {
                 $model->setAttribute($attribute, 0);
 
@@ -173,7 +272,7 @@ trait BatchesRelations
                 continue;
             }
 
-            $model->setAttribute($attribute, $result->countFor($key));
+            $model->setAttribute($attribute, $result->get($key));
 
             if ($cap !== null && $truncatedAttribute !== null) {
                 $this->mergeBatchCountTruncatedFlag($model, $truncatedAttribute, $attribute, $result->isTruncated($key));

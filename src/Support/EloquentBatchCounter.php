@@ -14,40 +14,131 @@ use InvalidArgumentException;
 final class EloquentBatchCounter
 {
     /**
+     * @var list<array-key>|null
+     */
+    private ?array $forParents = null;
+
+    private string $forParentKey = '';
+
+    /**
+     * @var array<string, string>
+     */
+    private array $forCasts = [];
+
+    private ?Closure $forPartitionBy = null;
+
+    /**
+     * Configure the counter with parent rows (or IDs) for a fluent count call.
+     *
+     * ```php
+     * $counter->for(
+     *     $parents,                 // IDs, or one row per parent
+     *     'conversation_id',        // key column inside each row
+     *     casts: ['conversation_id' => 'ulid'],
+     *     partitionBy: fn (array $parent): string =>
+     *         $parent['last_viewed_message_id'] === null ? 'unanchored' : 'anchored',
+     * )->count(...);
+     * ```
+     *
+     * The configured state is consumed by the next `count()` call and then
+     * cleared, so a `for()->count()` chain is self-contained.
+     *
+     * @param  list<array>|list<int|string>  $parents
+     * @param  array<string, string>  $casts
+     * @return $this
+     */
+    public function for(
+        array $parents,
+        string $parentKey,
+        array $casts = [],
+        ?Closure $partitionBy = null,
+    ): self {
+        $this->forParents = $parents;
+        $this->forParentKey = $parentKey;
+        $this->forCasts = $casts;
+        $this->forPartitionBy = $partitionBy;
+
+        return $this;
+    }
+
+    /**
      * @template TModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  Builder<TModel>  $query
      * @param  list<int|string>  $parentIds
-     * @param  (Closure(Builder<TModel>): (Builder<TModel>|void))|null  $constraints
+     * @param  (Closure(Builder<TModel>): (Builder<TModel>|void))|(Closure(Builder<TModel>, string, int|string, ?int): (Builder<TModel>|void))|null  $constraints
+     * @param  array<string, string>  $casts
      */
     public function count(
         Builder $query,
         string $groupBy,
-        array $parentIds,
+        array $parentIds = [],
         ?int $cap = 100,
         ?Closure $constraints = null,
         ?string $cacheKey = null,
         int|DateTimeInterface|null $ttl = null,
         ?string $cacheContext = null,
+        // Parent-row / cast / partition support (issue #12)
+        ?array $parents = null,
+        ?string $parentKey = null,
+        array $casts = [],
+        ?Closure $partitionBy = null,
     ): BatchCountResult {
         if ($cap !== null && $cap < 0) {
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
+        }
+
+        // Resolve parent keys from $parents (rows or IDs) when no explicit
+        // $parentIds are given, falling back to for() state.
+        if ($parentIds === [] && $parents === null && $this->forParents !== null) {
+            $parents = $this->forParents;
+            $parentKey ??= $this->forParentKey;
+            $casts = $this->forCasts;
+            $partitionBy ??= $this->forPartitionBy;
+        }
+
+        if ($parentIds === [] && $parents !== null) {
+            $resolved = [];
+            foreach ($parents as $parent) {
+                $rawKey = is_array($parent) ? ($parent[$parentKey ?? $groupBy] ?? null) : $parent;
+                $cast = $casts[$parentKey ?? $groupBy] ?? null;
+                $resolved[] = $this->castParentKey($rawKey, $cast);
+            }
+            $parentIds = array_values(array_unique(array_filter($resolved, fn ($key) => $key !== null), SORT_REGULAR));
+
+            // Consume for() state so it does not leak to the next count() call.
+            $this->forParents = null;
+            $this->forParentKey = '';
+            $this->forCasts = [];
+            $this->forPartitionBy = null;
         }
 
         if ($parentIds === []) {
             return BatchCountResult::empty();
         }
 
+        // Partition support: run one count query per partition so each
+        // constraints closure receives the correct partition value.
+        if ($partitionBy !== null && $parents !== null) {
+            return $this->countByPartition(
+                $query,
+                $groupBy,
+                $parents,
+                $parentKey,
+                $casts,
+                $partitionBy,
+                $cap,
+                $constraints,
+                $cacheKey,
+                $ttl,
+                $cacheContext,
+            );
+        }
+
         $query = clone $query;
         $query->whereIn($groupBy, array_values(array_unique($parentIds, SORT_REGULAR)));
 
-        if ($constraints !== null) {
-            $constrained = $constraints($query);
-
-            if ($constrained instanceof Builder) {
-                $query = $constrained;
-            }
-        }
+        $query = $this->applyConstraints($query, $constraints, qualifiedGroupBy: $groupBy, partition: '', scanLimit: $cap);
 
         if ($cacheKey !== null && $ttl !== null) {
             $identity = [
@@ -67,6 +158,39 @@ final class EloquentBatchCounter
         }
 
         return $this->fetchCounts($query, $groupBy, $cap, $parentIds);
+    }
+
+    /**
+     * Apply a constraints closure, supporting both the single-argument
+     * `(Builder): void` signature and the four-argument
+     * `(Builder, string parentAlias, int|string partition, ?int scanLimit)`
+     * signature used when counting against parent rows.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    private function applyConstraints(
+        Builder $query,
+        ?Closure $constraints,
+        string $qualifiedGroupBy,
+        string|int $partition = '',
+        ?int $scanLimit = null,
+    ): Builder {
+        if ($constraints === null) {
+            return $query;
+        }
+
+        $reflection = new \ReflectionFunction($constraints);
+        $paramCount = $reflection->getNumberOfParameters();
+
+        if ($paramCount >= 4) {
+            $constrained = $constraints($query, $qualifiedGroupBy, $partition, $scanLimit);
+        } else {
+            $constrained = $constraints($query);
+        }
+
+        return $constrained instanceof Builder ? $constrained : $query;
     }
 
     /**
@@ -96,9 +220,7 @@ final class EloquentBatchCounter
     }
 
     /**
-     * @template TModel of \Illuminate\Database\Eloquent\Model
-     *
-     * @param  Builder<TModel>  $query
+     * @param  Builder  $query
      * @param  list<int|string>  $parentIds
      */
     private function fetchCounts(Builder $query, string $groupBy, ?int $cap, array $parentIds): BatchCountResult
@@ -133,9 +255,7 @@ final class EloquentBatchCounter
      * `UNION ALL`, so capped counting never scans more than `cap + 1` rows
      * per parent.
      *
-     * @template TModel of \Illuminate\Database\Eloquent\Model
-     *
-     * @param  Builder<TModel>  $query
+     * @param  Builder  $query
      * @param  list<int|string>  $parentIds
      */
     private function fetchCappedCounts(Builder $query, string $groupBy, int $cap, array $parentIds): BatchCountResult
@@ -178,5 +298,98 @@ final class EloquentBatchCounter
         }
 
         return new BatchCountResult($counts, $truncated);
+    }
+
+    /**
+     * Run one count query per partition so each constraints closure receives
+     * the correct partition value, then merge the per-partition results.
+     *
+     * @param  Builder  $query
+     * @param  list<array|int|string>  $parents
+     * @param  array<string, string>  $casts
+     */
+    private function countByPartition(
+        Builder $query,
+        string $groupBy,
+        array $parents,
+        ?string $parentKey,
+        array $casts,
+        Closure $partitionBy,
+        ?int $cap,
+        ?Closure $constraints,
+        ?string $cacheKey,
+        int|DateTimeInterface|null $ttl,
+        ?string $cacheContext,
+    ): BatchCountResult {
+        $partitionGroups = [];
+
+        foreach ($parents as $index => $parent) {
+            $partition = ($partitionBy)($parent);
+            $partitionGroups[$partition][] = $index;
+        }
+
+        $mergedCounts = new Collection;
+        $mergedTruncated = new Collection;
+
+        foreach ($partitionGroups as $partition => $indices) {
+            $partitionParentIds = [];
+            foreach ($indices as $index) {
+                $parent = $parents[$index];
+                $rawKey = is_array($parent) ? ($parent[$parentKey ?? $groupBy] ?? null) : $parent;
+                $cast = $casts[$parentKey ?? $groupBy] ?? null;
+                $key = $this->castParentKey($rawKey, $cast);
+                if ($key !== null) {
+                    $partitionParentIds[] = $key;
+                }
+            }
+
+            $partitionParentIds = array_values(array_unique($partitionParentIds, SORT_REGULAR));
+
+            if ($partitionParentIds === []) {
+                continue;
+            }
+
+            $partitionQuery = clone $query;
+            $partitionQuery->whereIn($groupBy, $partitionParentIds);
+
+            $partitionQuery = $this->applyConstraints(
+                $partitionQuery,
+                $constraints,
+                qualifiedGroupBy: $groupBy,
+                partition: $partition,
+                scanLimit: $cap,
+            );
+
+            $partitionResult = $this->fetchCounts($partitionQuery, $groupBy, $cap, $partitionParentIds);
+
+            foreach ($partitionResult->counts() as $key => $value) {
+                $mergedCounts->put($key, $value);
+            }
+            foreach ($partitionResult->truncated() as $key => $value) {
+                $mergedTruncated->put($key, $value);
+            }
+        }
+
+        return new BatchCountResult($mergedCounts, $mergedTruncated);
+    }
+
+    /**
+     * Cast a parent key value according to a cast type.
+     *
+     * Supported casts: `int`, `integer`, `string`, `ulid`. Unknown casts pass
+     * the value through unchanged.
+     */
+    private function castParentKey(mixed $value, ?string $cast): mixed
+    {
+        if ($value === null || $cast === null) {
+            return $value;
+        }
+
+        return match (mb_strtolower($cast)) {
+            'int', 'integer' => (int) $value,
+            'string' => (string) $value,
+            'ulid' => (string) $value,
+            default => $value,
+        };
     }
 }

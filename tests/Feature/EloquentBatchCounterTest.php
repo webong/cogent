@@ -173,3 +173,83 @@ it('count() with a cap still returns zero for parents without rows', function ()
     expect($result->countFor($posts->last()->id))->toBe(0)
         ->and($result->isTruncated($posts->last()->id))->toBeFalse();
 });
+
+it('for() fluent API resolves parent keys from rows with casts', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 3);
+    createComments($posts->last(), 5);
+
+    $rows = [
+        ['conversation_id' => (string) $posts->first()->id],
+        ['conversation_id' => (string) $posts->last()->id],
+    ];
+
+    $result = app(EloquentBatchCounter::class)
+        ->for($rows, 'conversation_id', casts: ['conversation_id' => 'string'])
+        ->count(
+            query: Comment::query(),
+            groupBy: (new Comment)->qualifyColumn('post_id'),
+            cap: null,
+        );
+
+    expect($result->get((string) $posts->first()->id))->toBe(3)
+        ->and($result->get((string) $posts->last()->id))->toBe(5);
+});
+
+it('for() fluent API supports partitionBy and passes partition to constraints', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 3);
+    createComments($posts->last(), 5);
+
+    $rows = [
+        ['conversation_id' => (string) $posts->first()->id, 'kind' => 'a'],
+        ['conversation_id' => (string) $posts->last()->id, 'kind' => 'b'],
+    ];
+
+    $partitions = [];
+    $result = app(EloquentBatchCounter::class)
+        ->for($rows, 'conversation_id', partitionBy: fn (array $row): string => $row['kind'])
+        ->count(
+            query: Comment::query(),
+            groupBy: (new Comment)->qualifyColumn('post_id'),
+            cap: null,
+            constraints: static function (Builder $query, string $parentAlias, string $partition, ?int $scanLimit) use (&$partitions): void {
+                $partitions[] = $partition;
+                $query->where($parentAlias, '!=', 'nonexistent');
+            },
+        );
+
+    expect($result->get((string) $posts->first()->id))->toBe(3)
+        ->and($result->get((string) $posts->last()->id))->toBe(5)
+        ->and($partitions)->toContain('a')
+        ->and($partitions)->toContain('b');
+});
+
+it('for() fluent API does not leak state between count() calls', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $post = createPosts($author, 1)->first();
+    createComments($post, 2);
+
+    // First call with for() state
+    app(EloquentBatchCounter::class)
+        ->for([['conversation_id' => (string) $post->id]], 'conversation_id')
+        ->count(
+            query: Comment::query(),
+            groupBy: (new Comment)->qualifyColumn('post_id'),
+            cap: null,
+        );
+
+    // Second call without for() should not use stale state
+    $result = app(EloquentBatchCounter::class)->count(
+        query: Comment::query(),
+        groupBy: (new Comment)->qualifyColumn('post_id'),
+        parentIds: [],
+        cap: null,
+    );
+
+    expect($result->counts())->toBeEmpty();
+});

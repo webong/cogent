@@ -299,3 +299,131 @@ it('does not query for an empty collection', function (): void {
     expect($collection->batchCount('comments'))->toBe($collection)
         ->and($queries())->toBe(0);
 });
+
+it('batchAggregateCount accepts parent rows instead of plucked IDs', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 3);
+
+    createComments($posts->get(0), 2);
+    createComments($posts->get(1), 0);
+    createComments($posts->get(2), 5);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->orderBy('id')->get();
+
+    $rows = [
+        ['post_id' => $posts->get(0)->id],
+        ['post_id' => $posts->get(1)->id],
+        ['post_id' => $posts->get(2)->id],
+    ];
+
+    $queries = $this->countQueries();
+
+    $result = $collection->batchAggregateCount(
+        attribute: 'comments_count',
+        query: Comment::query(),
+        groupBy: 'post_id',
+        cap: null,
+        parents: $rows,
+        parentKey: 'post_id',
+    );
+
+    expect($queries())->toBe(1)
+        ->and($collection->map(fn (Post $post): mixed => $post->getAttribute('comments_count'))->values()->all())
+        ->toBe([2, 0, 5])
+        ->and($result->get($posts->get(0)->id))->toBe(2)
+        ->and($result->get($posts->get(1)->id))->toBe(0)
+        ->and($result->get($posts->get(2)->id))->toBe(5);
+});
+
+it('batchAggregateCount applies casts to parent keys from rows', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 3);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+
+    // Cast integer IDs to string so they match string-typed parent rows.
+    $rows = [
+        ['post_id' => (string) $posts->first()->id],
+        ['post_id' => (string) $posts->last()->id],
+    ];
+
+    $result = $collection->batchAggregateCount(
+        attribute: 'comments_count',
+        query: Comment::query(),
+        groupBy: 'post_id',
+        cap: null,
+        parents: $rows,
+        parentKey: 'post_id',
+        casts: ['post_id' => 'string'],
+    );
+
+    expect($collection->first()->getAttribute('comments_count'))->toBe(3)
+        ->and($collection->last()->getAttribute('comments_count'))->toBe(0)
+        ->and($result->get((string) $posts->first()->id))->toBe(3);
+});
+
+it('batchAggregateCount runs separate count queries per partition', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 2);
+
+    createComments($posts->first(), 3);
+    createComments($posts->last(), 1);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->orderBy('id')->get();
+
+    $rows = [
+        ['post_id' => $posts->get(0)->id, 'kind' => 'a'],
+        ['post_id' => $posts->get(1)->id, 'kind' => 'b'],
+    ];
+
+    $partitions = [];
+    $queries = $this->countQueries();
+
+    $result = $collection->batchAggregateCount(
+        attribute: 'comments_count',
+        query: Comment::query(),
+        groupBy: 'post_id',
+        cap: null,
+        parents: $rows,
+        parentKey: 'post_id',
+        partitionBy: static fn (array $row): string => $row['kind'],
+        constraints: static function (Builder $query, string $parentAlias, string $partition, ?int $scanLimit) use (&$partitions): void {
+            $partitions[] = $partition;
+        },
+    );
+
+    expect($queries())->toBe(2)
+        ->and($partitions)->toContain('a')
+        ->and($partitions)->toContain('b')
+        ->and($result->get($posts->get(0)->id))->toBe(3)
+        ->and($result->get($posts->get(1)->id))->toBe(1);
+});
+
+it('batchAggregateCount applyBatchCountResult accepts ParentCounts contract', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 1);
+
+    createComments($posts->first(), 3);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+
+    $customResult = new class implements \Webong\Cogent\Contracts\ParentCounts {
+        public function get(int|string $key): int
+        {
+            return 42;
+        }
+        public function isTruncated(int|string $key): bool
+        {
+            return false;
+        }
+    };
+
+    // Use reflection to call the protected method for testing the contract typing.
+    $reflection = new \ReflectionMethod($collection, 'applyBatchCountResult');
+    $reflection->setAccessible(true);
+    $reflection->invoke($collection, 'custom_count', $customResult, null, [0 => $posts->first()->id]);
+
+    expect($collection->first()->getAttribute('custom_count'))->toBe(42);
+});

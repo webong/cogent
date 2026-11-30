@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Webong\Cogent\Support;
 
 use Illuminate\Support\Collection;
+use Webong\Cogent\Contracts\ParentCounts;
 
-final readonly class BatchCountResult
+final readonly class BatchCountResult implements ParentCounts
 {
     /**
      * @param  Collection<int|string, int>  $counts
@@ -23,11 +24,29 @@ final readonly class BatchCountResult
         return new self(new Collection, new Collection);
     }
 
-    public function countFor(int|string $key): int
+    /**
+     * Get the aggregate count for a parent key.
+     *
+     * @inheritDoc
+     */
+    public function get(int|string $key): int
     {
         return (int) ($this->counts->get((string) $key) ?? $this->counts->get($key) ?? 0);
     }
 
+    /**
+     * Get the aggregate count for a parent key.
+     *
+     * Kept as an alias of {@see get()} for backwards compatibility.
+     */
+    public function countFor(int|string $key): int
+    {
+        return $this->get($key);
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function isTruncated(int|string $key): bool
     {
         return (bool) ($this->truncated->get((string) $key) ?? $this->truncated->get($key) ?? false);

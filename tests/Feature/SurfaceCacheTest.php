@@ -196,3 +196,69 @@ it('keeps tags in the fallback index on a store that supports tags when told to'
 it('refuses tags known only after building on a cache that uses store tags', function (): void {
     (new SurfaceCache(Cache::store()))->rememberUsing('report', 60, fn (): array => ['payload', []]);
 })->throws(LogicException::class);
+
+it('skips storing the payload when the cache guard declines', function (bool $taggable): void {
+    $repository = new class (new ArrayStore) extends Repository {
+        public bool $taggable = true;
+
+        public function supportsTags(): bool
+        {
+            return $this->taggable;
+        }
+    };
+    $repository->taggable = $taggable;
+    $cache = new SurfaceCache($repository);
+    $callbacks = 0;
+    $allowed = false;
+
+    $first = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'first';
+    }, function () use (&$allowed): bool {
+        return $allowed;
+    });
+
+    $allowed = true;
+    $second = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'second';
+    }, fn (): bool => $allowed);
+
+    $third = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'third';
+    });
+
+    expect($first->hit)->toBeFalse()
+        ->and($first->value)->toBe('first')
+        ->and($second->hit)->toBeFalse()
+        ->and($second->value)->toBe('second')
+        ->and($third->hit)->toBeTrue()
+        ->and($third->value)->toBe('second')
+        ->and($callbacks)->toBe(2);
+})->with(['tagged' => true, 'tagless' => false]);
+
+it('skips storing a value with late tags when the cache guard declines', function (): void {
+    $cache = new SurfaceCache(Cache::store(), useStoreTags: false);
+    $callbacks = 0;
+    $allowed = false;
+
+    $build = function () use (&$callbacks): array {
+        $callbacks++;
+
+        return [['version' => $callbacks], ['report:1']];
+    };
+
+    $cache->rememberUsing('report:late', 60, $build, function () use (&$allowed): bool {
+        return $allowed;
+    });
+    $allowed = true;
+    $second = $cache->rememberUsing('report:late', 60, $build, fn (): bool => $allowed);
+
+    expect($second->hit)->toBeFalse()
+        ->and($second->value)->toBe(['version' => 2])
+        ->and($callbacks)->toBe(2);
+});

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- `SurfaceCache::remember()` and `rememberUsing()` accept a `shouldCache` closure, evaluated after the callback and before storing, so callers can skip caching output that depends on state computed during rendering (#21)
+
 ### Fixed
 - `batchAggregateCount()` passes `cap + 1` (not `cap`) as `scanLimit` to constraints closures, matching `fetchCappedCounts()` so truncation is correctly detected when a constraint applies `limit($scanLimit)` (#13)
 

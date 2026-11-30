@@ -27,8 +27,9 @@ final class SurfaceCache
 
     /**
      * @param  array<int, string>  $tags
+     * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      */
-    public function remember(string $key, array $tags, int $ttl, Closure $callback): CacheResult
+    public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null): CacheResult
     {
         if ($ttl <= 0) {
             return new CacheResult($callback(), false);
@@ -46,7 +47,10 @@ final class SurfaceCache
             }
 
             $value = $callback();
-            $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
+
+            if ($shouldCache === null || $shouldCache()) {
+                $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
+            }
 
             return new CacheResult($value, false);
         }
@@ -58,8 +62,11 @@ final class SurfaceCache
         }
 
         $value = $callback();
-        $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
-        $this->registerFallbackIndexes($key, $tags, $ttl);
+
+        if ($shouldCache === null || $shouldCache()) {
+            $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
+            $this->registerFallbackIndexes($key, $tags, $ttl);
+        }
 
         return new CacheResult($value, false);
     }
@@ -70,8 +77,9 @@ final class SurfaceCache
      * since a tagged store needs them before the value is read.
      *
      * @param  Closure(): array{0: mixed, 1: array<int, string>}  $callback
+     * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      */
-    public function rememberUsing(string $key, int $ttl, Closure $callback): CacheResult
+    public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null): CacheResult
     {
         if ($this->usesStoreTags()) {
             throw new LogicException('Tags known only after the value is built need a SurfaceCache that does not use store tags.');
@@ -90,8 +98,10 @@ final class SurfaceCache
 
         [$value, $tags] = $callback();
 
-        $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
-        $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
+        if ($shouldCache === null || $shouldCache()) {
+            $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
+            $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
+        }
 
         return new CacheResult($value, false);
     }

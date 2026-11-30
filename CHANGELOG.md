@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- `batchAggregateCount()` passes `cap + 1` (not `cap`) as `scanLimit` to constraints closures, matching `fetchCappedCounts()` so truncation is correctly detected when a constraint applies `limit($scanLimit)` (#13)
+
+## [v0.10.0] — 2026-11-30
+
 ### Added
 - `#[WithResponse]` attribute — per-property HTTP response serialization control (`resource`, `wrap`, `with`, `appends`, `hidden`, `visible`), applied by `BroadcastsResources` and `SerializesPreparedModels`
 - `EloquentBatchCounter::countUpTo()` — count a scoped query without scanning more than `cap` rows via a `LIMIT` subquery

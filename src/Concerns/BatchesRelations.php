@@ -116,6 +116,11 @@ trait BatchesRelations
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
         }
 
+        // scanLimit is what the counter actually scans per parent (cap + 1 for
+        // capped counts), forwarded to constraints closures so they can set
+        // their own row bound to match. null / PHP_INT_MAX pass through.
+        $scanLimit = $cap === null ? null : ($cap === PHP_INT_MAX ? PHP_INT_MAX : $cap + 1);
+
         if ($this->isEmpty()) {
             return BatchCountResult::empty();
         }
@@ -159,10 +164,10 @@ trait BatchesRelations
 
         $qualifiedGroupBy = $query->getModel()->qualifyColumn($groupBy);
         $constraintsWithPartition = $constraints !== null && $partitionBy !== null
-            ? static function (Builder $query) use ($constraints, $qualifiedGroupBy, $cap): void {
+            ? static function (Builder $query) use ($constraints, $qualifiedGroupBy, $scanLimit): void {
                 // The partition is resolved per-parent in the caller; here we
                 // pass a placeholder that the per-partition call overrides.
-                $constraints($query, $qualifiedGroupBy, '', $cap);
+                $constraints($query, $qualifiedGroupBy, '', $scanLimit);
             }
         : $constraints;
 
@@ -196,8 +201,8 @@ trait BatchesRelations
                     parentIds: $partitionIds,
                     cap: $cap,
                     constraints: $constraints !== null
-                        ? static function (Builder $q) use ($constraints, $qualifiedGroupBy, $partition, $cap): void {
-                            $constraints($q, $qualifiedGroupBy, $partition, $cap);
+                        ? static function (Builder $q) use ($constraints, $qualifiedGroupBy, $partition, $scanLimit): void {
+                            $constraints($q, $qualifiedGroupBy, $partition, $scanLimit);
                         }
                     : null,
                     cacheKey: $cacheKey,

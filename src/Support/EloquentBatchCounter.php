@@ -88,6 +88,11 @@ final class EloquentBatchCounter
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
         }
 
+        // scanLimit is what the counter actually scans per parent (cap + 1 for
+        // capped counts), forwarded to constraints closures so they can set
+        // their own row bound to match. null / PHP_INT_MAX pass through.
+        $scanLimit = $cap === null ? null : ($cap === PHP_INT_MAX ? PHP_INT_MAX : $cap + 1);
+
         // Resolve parent keys from $parents (rows or IDs) when no explicit
         // $parentIds are given, falling back to for() state.
         if ($parentIds === [] && $parents === null && $this->forParents !== null) {
@@ -128,6 +133,7 @@ final class EloquentBatchCounter
                 $casts,
                 $partitionBy,
                 $cap,
+                $scanLimit,
                 $constraints,
                 $cacheKey,
                 $ttl,
@@ -138,7 +144,7 @@ final class EloquentBatchCounter
         $query = clone $query;
         $query->whereIn($groupBy, array_values(array_unique($parentIds, SORT_REGULAR)));
 
-        $query = $this->applyConstraints($query, $constraints, qualifiedGroupBy: $groupBy, partition: '', scanLimit: $cap);
+        $query = $this->applyConstraints($query, $constraints, qualifiedGroupBy: $groupBy, partition: '', scanLimit: $scanLimit);
 
         if ($cacheKey !== null && $ttl !== null) {
             $identity = [
@@ -307,6 +313,7 @@ final class EloquentBatchCounter
      * @param  Builder  $query
      * @param  list<array|int|string>  $parents
      * @param  array<string, string>  $casts
+     * @param  ?int  $scanLimit
      */
     private function countByPartition(
         Builder $query,
@@ -316,6 +323,7 @@ final class EloquentBatchCounter
         array $casts,
         Closure $partitionBy,
         ?int $cap,
+        ?int $scanLimit,
         ?Closure $constraints,
         ?string $cacheKey,
         int|DateTimeInterface|null $ttl,
@@ -357,7 +365,7 @@ final class EloquentBatchCounter
                 $constraints,
                 qualifiedGroupBy: $groupBy,
                 partition: $partition,
-                scanLimit: $cap,
+                scanLimit: $scanLimit,
             );
 
             $partitionResult = $this->fetchCounts($partitionQuery, $groupBy, $cap, $partitionParentIds);

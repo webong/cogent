@@ -427,3 +427,53 @@ it('batchAggregateCount applyBatchCountResult accepts ParentCounts contract', fu
 
     expect($collection->first()->getAttribute('custom_count'))->toBe(42);
 });
+
+it('passes cap + 1 as scanLimit to constraints so truncation is detected', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 1);
+
+    // cap + 1 rows (3) so the outer counter can see truncation.
+    createComments($posts->first(), 3);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+
+    $result = $collection->batchAggregateCount(
+        attribute: 'comments_count',
+        query: Comment::query(),
+        groupBy: 'post_id',
+        cap: 2,
+        truncatedAttribute: 'counts_truncated',
+        constraints: static function (Builder $query, string $parentAlias, string $partition, ?int $scanLimit): void {
+            // The constraint uses scanLimit as its own row bound, mirroring the
+            // application's forCappedUnviewedCount() pattern.
+            $query->limit($scanLimit);
+        },
+    );
+
+    expect($collection->first()->getAttribute('comments_count'))->toBe(2)
+        ->and($collection->first()->getAttribute('counts_truncated'))->toBe(['comments_count' => true])
+        ->and($result->get($posts->first()->id))->toBe(2)
+        ->and($result->isTruncated($posts->first()->id))->toBeTrue();
+});
+
+it('passes null scanLimit when cap is null', function (): void {
+    $author = User::query()->create(['name' => 'Ada']);
+    $posts = createPosts($author, 1);
+
+    createComments($posts->first(), 3);
+
+    $collection = Post::query()->whereKey($posts->modelKeys())->get();
+
+    $captured = null;
+    $collection->batchAggregateCount(
+        attribute: 'comments_count',
+        query: Comment::query(),
+        groupBy: 'post_id',
+        cap: null,
+        constraints: static function (Builder $query, string $parentAlias, string $partition, ?int $scanLimit) use (&$captured): void {
+            $captured = $scanLimit;
+        },
+    );
+
+    expect($captured)->toBeNull();
+});

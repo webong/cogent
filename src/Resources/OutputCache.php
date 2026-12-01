@@ -42,29 +42,37 @@ final class OutputCache
     }
 
     /**
-     * @param  list<Model>  $models  The models being rendered, in order.
+     * @param  list<Model>|Closure(): list<Model>  $models  The models being rendered, in order, or a closure resolving them after the build.
      * @param  array<string, mixed>  $vary  Anything else the output depends on.
      * @param  Closure(): array<mixed>  $build
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
+     * @param  string|null  $tenantId  Tenant ID to scope the cache key and tags by, for multi-tenant isolation.
      * @return array<mixed>
      */
-    public function remember(string $resource, array $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null): array
+    public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null): array
     {
-        $identities = implode(',', array_map(
-            static fn (Model $model): string => $model::class.':'.$model->getKey(),
-            $models,
-        ));
+        $modelsAreLazy = $models instanceof Closure;
+
+        $identities = $modelsAreLazy
+            ? ''
+            : implode(',', array_map(
+                static fn (Model $model): string => $model::class.':'.$model->getKey(),
+                $models,
+            ));
 
         $key = $this->keys->build('cogent', 'output', $resource, ['models' => $identities, 'vary' => $vary]);
 
-        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $build): array {
+        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $modelsAreLazy, $build, $tenantId): array {
             $outer = $this->recording;
             $this->recording = ['tags' => [], 'watch' => []];
 
             try {
                 $value = $build();
 
-                $this->tagGraph($models);
+                // Resolve models after the build so paginated lists can pass the
+                // page's models once they are known (issue #25).
+                $resolvedModels = $modelsAreLazy ? $models() : $models;
+                $this->tagGraph($resolvedModels);
 
                 $recorded = $this->recording;
             } finally {
@@ -83,7 +91,7 @@ final class OutputCache
             }
 
             return [$value, array_keys($recorded['tags'])];
-        }, $shouldCache)->value;
+        }, $shouldCache, $tenantId)->value;
     }
 
     public function isRecording(): bool

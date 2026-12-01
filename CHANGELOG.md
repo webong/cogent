@@ -15,6 +15,11 @@
 - `IncludesRelations::includeMissingMorph()` resolves each relation through `CachedRelationRegistry` and uses `loadMissingCached()` when cacheable, falling back to `loadMissing()` (#19)
 - `CachedRelationResolver::resolve(Model $parent, Builder $query, array $localValues)` receives the parent model; `CachedRelationDefinition::resolve()` accepts a parent model; `resolverCallback()` supports 2-param (BC) and 3-param closures (#23)
 - `BatchesRelations::batchAggregateCount()` parent-row mode builds a derived parent table and passes the parent table alias as the 2nd argument to constraints closures instead of `$qualifiedGroupBy` (#14)
+- `SurfaceCache::remember()`, `rememberUsing()`, and `invalidateTags()` accept a `tenantId` to scope keys and tags by tenant for multi-tenant isolation (#26)
+- `OutputCache::remember()` accepts `array|Closure $models` — a closure resolves models after the build, so paginated lists can pass the page's models once they are known (#25)
+- `OutputCache::remember()` accepts `?string $tenantId` and forwards it to `SurfaceCache` (#26)
+- `CogentCacheInvalidator::invalidateTags(array $tags, ?string $tenantId = null)` exposes arbitrary tag-based invalidation (#24)
+- `CogentServiceProvider` binds a scoped `SurfaceCache` for cache invalidation (#24)
 
 ### Fixed
 - `batchAggregateCount()` passes `cap + 1` (not `cap`) as `scanLimit` to constraints closures, matching `fetchCappedCounts()` so truncation is correctly detected when a constraint applies `limit($scanLimit)` (#13)

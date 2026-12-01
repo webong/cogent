@@ -262,3 +262,98 @@ it('skips storing a value with late tags when the cache guard declines', functio
         ->and($second->value)->toBe(['version' => 2])
         ->and($callbacks)->toBe(2);
 });
+
+it('scopes keys and tags by tenant when remembering', function (bool $taggable): void {
+    $repository = new class (new ArrayStore) extends Repository {
+        public bool $taggable = true;
+
+        public function supportsTags(): bool
+        {
+            return $this->taggable;
+        }
+    };
+    $repository->taggable = $taggable;
+    $cache = new SurfaceCache($repository);
+
+    $callbacks = 0;
+
+    $tenantA = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'tenant-a';
+    }, null, 'tenant-1');
+
+    $tenantB = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'tenant-b';
+    }, null, 'tenant-2');
+
+    $tenantAAgain = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'should-not-run';
+    }, null, 'tenant-1');
+
+    expect($tenantA->hit)->toBeFalse()
+        ->and($tenantA->value)->toBe('tenant-a')
+        ->and($tenantB->hit)->toBeFalse()
+        ->and($tenantB->value)->toBe('tenant-b')
+        ->and($tenantAAgain->hit)->toBeTrue()
+        ->and($tenantAAgain->value)->toBe('tenant-a')
+        ->and($callbacks)->toBe(2);
+})->with(['tagged' => true, 'tagless' => false]);
+
+it('scopes keys and tags by tenant when remembering with late tags', function (): void {
+    $cache = new SurfaceCache(Cache::store(), useStoreTags: false);
+    $callbacks = 0;
+
+    $tenantA = $cache->rememberUsing('report:late', 60, function () use (&$callbacks): array {
+        $callbacks++;
+
+        return [['version' => 'a'], ['report:1']];
+    }, null, 'tenant-1');
+
+    $tenantB = $cache->rememberUsing('report:late', 60, function () use (&$callbacks): array {
+        $callbacks++;
+
+        return [['version' => 'b'], ['report:1']];
+    }, null, 'tenant-2');
+
+    $tenantAAgain = $cache->rememberUsing('report:late', 60, function () use (&$callbacks): array {
+        $callbacks++;
+
+        return [['version' => 'should-not-run'], ['report:1']];
+    }, null, 'tenant-1');
+
+    expect($tenantA->hit)->toBeFalse()
+        ->and($tenantA->value)->toBe(['version' => 'a'])
+        ->and($tenantB->hit)->toBeFalse()
+        ->and($tenantB->value)->toBe(['version' => 'b'])
+        ->and($tenantAAgain->hit)->toBeTrue()
+        ->and($tenantAAgain->value)->toBe(['version' => 'a'])
+        ->and($callbacks)->toBe(2);
+});
+
+it('invalidates tenant-scoped tags', function (): void {
+    $cache = new SurfaceCache(Cache::store(), useStoreTags: false);
+    $callbacks = 0;
+
+    $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'value';
+    }, null, 'tenant-1');
+
+    $cache->invalidateTags(['reports'], 'tenant-1');
+
+    $second = $cache->remember('report', ['reports'], 60, function () use (&$callbacks): string {
+        $callbacks++;
+
+        return 'new-value';
+    }, null, 'tenant-1');
+
+    expect($second->hit)->toBeFalse()
+        ->and($second->value)->toBe('new-value')
+        ->and($callbacks)->toBe(2);
+});

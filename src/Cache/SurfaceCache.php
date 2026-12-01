@@ -28,11 +28,17 @@ final class SurfaceCache
     /**
      * @param  array<int, string>  $tags
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
+     * @param  string|null  $tenantId  Tenant ID to scope the key and tags by, for multi-tenant isolation.
      */
-    public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null): CacheResult
+    public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null): CacheResult
     {
         if ($ttl <= 0) {
             return new CacheResult($callback(), false);
+        }
+
+        if ($tenantId !== null) {
+            $key = "tenant:{$tenantId}:{$key}";
+            $tags = array_map(fn (string $tag): string => "tenant:{$tenantId}:{$tag}", $tags);
         }
 
         $tags = array_values(array_unique($tags));
@@ -78,8 +84,9 @@ final class SurfaceCache
      *
      * @param  Closure(): array{0: mixed, 1: array<int, string>}  $callback
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
+     * @param  string|null  $tenantId  Tenant ID to scope the key and tags by, for multi-tenant isolation.
      */
-    public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null): CacheResult
+    public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null): CacheResult
     {
         if ($this->usesStoreTags()) {
             throw new LogicException('Tags known only after the value is built need a SurfaceCache that does not use store tags.');
@@ -87,6 +94,10 @@ final class SurfaceCache
 
         if ($ttl <= 0) {
             return new CacheResult($callback()[0], false);
+        }
+
+        if ($tenantId !== null) {
+            $key = "tenant:{$tenantId}:{$key}";
         }
 
         $cacheMissSentinel = new stdClass;
@@ -98,6 +109,10 @@ final class SurfaceCache
 
         [$value, $tags] = $callback();
 
+        if ($tenantId !== null) {
+            $tags = array_map(fn (string $tag): string => "tenant:{$tenantId}:{$tag}", $tags);
+        }
+
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
@@ -108,10 +123,15 @@ final class SurfaceCache
 
     /**
      * @param  array<int, string>  $tags
+     * @param  string|null  $tenantId  Tenant ID to scope the tags by, for multi-tenant isolation.
      */
-    public function invalidateTags(array $tags): void
+    public function invalidateTags(array $tags, ?string $tenantId = null): void
     {
         $tags = array_values(array_unique($tags));
+
+        if ($tenantId !== null) {
+            $tags = array_map(fn (string $tag): string => "tenant:{$tenantId}:{$tag}", $tags);
+        }
 
         if ($tags === []) {
             return;

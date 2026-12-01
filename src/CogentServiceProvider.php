@@ -82,6 +82,15 @@ class CogentServiceProvider extends ServiceProvider
             static fn (): CogentCacheNameBuilder => new CogentCacheNameBuilder,
         );
 
+        $this->app->scoped(
+            SurfaceCache::class,
+            static fn (Container $app): SurfaceCache => new SurfaceCache(
+                $app->make(CacheRepository::class),
+                indexPrefix: 'cogent:output:index:',
+                useStoreTags: false,
+            ),
+        );
+
         $this->app->when(RememberResponseMiddleware::class)
             ->needs(SurfaceCache::class)
             ->give(function () {
@@ -97,6 +106,7 @@ class CogentServiceProvider extends ServiceProvider
             static fn (Container $app): CogentCacheInvalidator => new CogentCacheInvalidator(
                 $app->make(CacheRepository::class),
                 $app->make(CogentCacheNameBuilder::class),
+                $app->make(SurfaceCache::class),
             ),
         );
     }

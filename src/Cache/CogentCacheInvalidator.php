@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Cache;
 
+use Illuminate\Contracts\Cache\Repository;
+
 /**
  * Invalidates Cogent cache entries by domain, surface, or tag.
  *
@@ -15,13 +17,26 @@ namespace Webong\Cogent\Cache;
  *     $invalidator->invalidateUser($userId);
  *     $invalidator->invalidatePost($postId);
  *     $invalidator->invalidateSurface('list');
+ *     $invalidator->invalidateTags(['custom:tag', 'another:tag']);
  */
 final class CogentCacheInvalidator
 {
     public function __construct(
-        private readonly \Illuminate\Contracts\Cache\Repository $cache,
+        private readonly Repository $cache,
         private readonly CogentCacheNameBuilder $keyBuilder,
+        private readonly SurfaceCache $surface,
     ) {
+    }
+
+    /**
+     * Invalidate every cache entry assigned to any of the given tags.
+     *
+     * @param  array<int, string>  $tags
+     * @param  string|null  $tenantId  Tenant ID to scope the tags by, for multi-tenant isolation.
+     */
+    public function invalidateTags(array $tags, ?string $tenantId = null): void
+    {
+        $this->surface->invalidateTags($tags, $tenantId);
     }
 
     public function invalidateUser(string|int $userId): void

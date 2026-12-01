@@ -3,12 +3,18 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Request;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
+use Webong\Cogent\Cache\CacheKeyBuilder;
+use Webong\Cogent\Cache\SurfaceCache;
+use Webong\Cogent\Resources\OutputCache;
 use Webong\Cogent\Resources\ResourcePlan;
 use Webong\Cogent\Tests\Fixtures\Models\Comment;
 use Webong\Cogent\Tests\Fixtures\Models\Post;
 use Webong\Cogent\Tests\Fixtures\Models\User;
 use Webong\Cogent\Tests\Fixtures\Resources\IncludablePostResource;
 use Webong\Cogent\Tests\Fixtures\Resources\RememberedPostResource;
+use Webong\Cogent\Tests\Fixtures\Resources\TestLazyResource;
 
 beforeEach(function (): void {
     ResourcePlan::flush();
@@ -178,4 +184,54 @@ it('gives every authenticated user their own entry', function (): void {
         ->and($render($grace))->toBeGreaterThan(0)
         ->and($render(null, shared: true))->toBeGreaterThan(0)
         ->and($render($grace, shared: true))->toBe(0);
+});
+
+it('resolves models from a closure after the build for tagging', function (): void {
+    $repository = new Repository(new ArrayStore);
+    $surface = new SurfaceCache($repository, useStoreTags: false);
+    $cache = new OutputCache($repository, $surface, new CacheKeyBuilder);
+
+    $post = Post::query()->findOrFail(1);
+
+    $resolved = false;
+    $models = null;
+
+    $first = $cache->remember(
+        resource: TestLazyResource::class,
+        models: function () use (&$resolved, &$models): array {
+            $resolved = true;
+
+            return $models;
+        },
+        vary: [],
+        ttl: 60,
+        build: function () use (&$models, $post): array {
+            // Models are not known before the build; they are set during it.
+            $models = [$post];
+
+            return ['title' => $post->title];
+        },
+    );
+
+    expect($resolved)->toBeTrue()
+        ->and($models)->toBe([$post])
+        ->and($first)->toBe(['title' => $post->title]);
+});
+
+it('keeps array models working as before', function (): void {
+    $repository = new Repository(new ArrayStore);
+    $surface = new SurfaceCache($repository, useStoreTags: false);
+    $cache = new OutputCache($repository, $surface, new CacheKeyBuilder);
+
+    $post = Post::query()->findOrFail(1);
+
+    $first = $cache->remember(
+        resource: TestLazyResource::class,
+        models: [$post],
+        vary: [],
+        ttl: 60,
+        build: fn (): array => ['title' => $post->title],
+    );
+
+    expect($first)->toBe(['title' => $post->title]);
 });

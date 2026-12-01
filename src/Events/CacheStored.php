@@ -9,7 +9,7 @@ use Illuminate\Foundation\Events\Dispatchable;
 /**
  * Fired after a value is written to the cache.
  */
-final class CogentCacheStored
+final class CacheStored
 {
     use Dispatchable;
 

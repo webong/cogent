@@ -9,7 +9,7 @@ use Illuminate\Foundation\Events\Dispatchable;
 /**
  * Fired when a cache entry is not found and the callback is about to run.
  */
-final class CogentCacheMiss
+final class CacheMiss
 {
     use Dispatchable;
 

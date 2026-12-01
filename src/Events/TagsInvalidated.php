@@ -7,16 +7,14 @@ namespace Webong\Cogent\Events;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * Fired when `shouldCache` returns false and nothing is stored.
+ * Fired after `invalidateTags()` flushes cache entries for the given tags.
  */
-final class CogentCacheSkipped
+final class TagsInvalidated
 {
     use Dispatchable;
 
     public function __construct(
-        public string $key,
         public array $tags,
-        public string|null $surface = null,
         public string|null $tenantId = null,
     ) {
     }

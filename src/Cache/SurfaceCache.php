@@ -11,11 +11,11 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use LogicException;
 use stdClass;
-use Webong\Cogent\Events\CogentCacheHit;
-use Webong\Cogent\Events\CogentCacheMiss;
-use Webong\Cogent\Events\CogentCacheSkipped;
-use Webong\Cogent\Events\CogentCacheStored;
-use Webong\Cogent\Events\CogentTagsInvalidated;
+use Webong\Cogent\Events\CacheHit;
+use Webong\Cogent\Events\CacheMiss;
+use Webong\Cogent\Events\CacheSkipped;
+use Webong\Cogent\Events\CacheStored;
+use Webong\Cogent\Events\TagsInvalidated;
 
 final class SurfaceCache
 {
@@ -54,20 +54,20 @@ final class SurfaceCache
             $cachedPayload = $taggedCache->get($key, $cacheMissSentinel);
 
             if ($cachedPayload !== $cacheMissSentinel) {
-                event(new CogentCacheHit($key, $tags, null, $tenantId));
+                event(new CacheHit($key, $tags, null, $tenantId));
 
                 return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
             }
 
-            event(new CogentCacheMiss($key, $tags, null, $tenantId));
+            event(new CacheMiss($key, $tags, null, $tenantId));
 
             $value = $callback();
 
             if ($shouldCache === null || $shouldCache()) {
                 $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
-                event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+                event(new CacheStored($key, $tags, $ttl, null, $tenantId));
             } else {
-                event(new CogentCacheSkipped($key, $tags, null, $tenantId));
+                event(new CacheSkipped($key, $tags, null, $tenantId));
             }
 
             return new CacheResult($value, false);
@@ -76,21 +76,21 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
-            event(new CogentCacheHit($key, $tags, null, $tenantId));
+            event(new CacheHit($key, $tags, null, $tenantId));
 
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
 
-        event(new CogentCacheMiss($key, $tags, null, $tenantId));
+        event(new CacheMiss($key, $tags, null, $tenantId));
 
         $value = $callback();
 
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, $tags, $ttl);
-            event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+            event(new CacheStored($key, $tags, $ttl, null, $tenantId));
         } else {
-            event(new CogentCacheSkipped($key, $tags, null, $tenantId));
+            event(new CacheSkipped($key, $tags, null, $tenantId));
         }
 
         return new CacheResult($value, false);
@@ -123,12 +123,12 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
-            event(new CogentCacheHit($key, [], null, $tenantId));
+            event(new CacheHit($key, [], null, $tenantId));
 
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
 
-        event(new CogentCacheMiss($key, [], null, $tenantId));
+        event(new CacheMiss($key, [], null, $tenantId));
 
         [$value, $tags] = $callback();
 
@@ -139,9 +139,9 @@ final class SurfaceCache
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
-            event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+            event(new CacheStored($key, $tags, $ttl, null, $tenantId));
         } else {
-            event(new CogentCacheSkipped($key, $tags, null, $tenantId));
+            event(new CacheSkipped($key, $tags, null, $tenantId));
         }
 
         return new CacheResult($value, false);
@@ -183,7 +183,7 @@ final class SurfaceCache
             }
         }
 
-        event(new CogentTagsInvalidated($tags, $tenantId));
+        event(new TagsInvalidated($tags, $tenantId));
     }
 
     /**

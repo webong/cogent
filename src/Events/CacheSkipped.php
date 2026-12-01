@@ -7,9 +7,9 @@ namespace Webong\Cogent\Events;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * Fired when a cache entry is found and returned without running the callback.
+ * Fired when `shouldCache` returns false and nothing is stored.
  */
-final class CogentCacheHit
+final class CacheSkipped
 {
     use Dispatchable;
 

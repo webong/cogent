@@ -165,9 +165,9 @@ Sort directions: `asc`, `desc`. Default: `asc`.
 #### Read metadata for documentation
 
 ```php
-use Webong\Cogent\QueryBuilder\CogentQueryBuilder;
+use Webong\Cogent\QueryBuilder\QueryBuilder;
 
-$metadata = CogentQueryBuilder::metadataFor(PostResource::class);
+$metadata = QueryBuilder::metadataFor(PostResource::class);
 
 // ['author' => null, 'comments' => null]
 $metadata['includes'];
@@ -188,7 +188,7 @@ $exporter = new PlanExporter();
 $document = $exporter->openApi(
     [PostResource::class],
     'include',
-    [PostResource::class => CogentQueryBuilder::metadataFor(PostResource::class)],
+    [PostResource::class => QueryBuilder::metadataFor(PostResource::class)],
 );
 ```
 

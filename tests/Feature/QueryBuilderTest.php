@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Spatie\QueryBuilder\AllowedFilter;
-use Spatie\QueryBuilder\QueryBuilder;
-use Webong\Cogent\QueryBuilder\CogentQueryBuilder;
+use Spatie\QueryBuilder\QueryBuilder as SpatieQueryBuilder;
+use Webong\Cogent\QueryBuilder\QueryBuilder;
 use Webong\Cogent\Resources\ResourcePlan;
 use Webong\Cogent\Tests\Fixtures\Models\BroadcastingPost;
 use Webong\Cogent\Tests\Fixtures\Models\Post;
@@ -24,36 +24,36 @@ function makeQueryBuilderWithAttributes(): QueryBuilder
         ->allowedIncludes('author');
 }
 
-it('Post::interpret(Resource) returns a CogentQueryBuilder', function (): void {
+it('Post::interpret(Resource) returns a QueryBuilder', function (): void {
     $qb = Post::interpret(PostResource::class);
 
-    expect($qb)->toBeInstanceOf(CogentQueryBuilder::class);
+    expect($qb)->toBeInstanceOf(QueryBuilder::class);
 });
 
-it('Post::query()->interpret(Resource) returns a CogentQueryBuilder', function (): void {
+it('Post::query()->interpret(Resource) returns a QueryBuilder', function (): void {
     $qb = Post::query()->interpret(PostResource::class);
 
-    expect($qb)->toBeInstanceOf(CogentQueryBuilder::class);
+    expect($qb)->toBeInstanceOf(QueryBuilder::class);
 });
 
 it('Post::interpret() guesses the resource from the model', function (): void {
     $qb = BroadcastingPost::interpret();
 
-    expect($qb)->toBeInstanceOf(CogentQueryBuilder::class);
+    expect($qb)->toBeInstanceOf(QueryBuilder::class);
 });
 
 it('Post::interpret() throws when the model has no resource', function (): void {
     Post::interpret()->explainer();
 })->throws(InvalidArgumentException::class);
 
-it('CogentQueryBuilder::for() with model class name', function (): void {
-    $qb = CogentQueryBuilder::for(Post::class, PostResource::class);
+it('QueryBuilder::for() with model class name', function (): void {
+    $qb = QueryBuilder::for(Post::class, PostResource::class);
 
-    expect($qb)->toBeInstanceOf(CogentQueryBuilder::class);
+    expect($qb)->toBeInstanceOf(QueryBuilder::class);
 });
 
 it('reads metadata from resource attributes', function (): void {
-    $metadata = CogentQueryBuilder::metadataFor(PostResource::class);
+    $metadata = QueryBuilder::metadataFor(PostResource::class);
 
     expect($metadata['includes'])->toBeArray();
     expect($metadata['filters'])->toBeArray();
@@ -61,7 +61,7 @@ it('reads metadata from resource attributes', function (): void {
 });
 
 it('applies allowed filters from #[Filterable] attribute', function (): void {
-    $metadata = CogentQueryBuilder::metadataFor(PostResource::class);
+    $metadata = QueryBuilder::metadataFor(PostResource::class);
 
     expect($metadata)->toHaveKeys(['includes', 'filters', 'sorts']);
 });
@@ -107,11 +107,11 @@ it('explainer() returns the underlying QueryBuilder', function (): void {
 
     $explainer = $qb->explainer();
 
-    expect($explainer)->toBeInstanceOf(QueryBuilder::class);
+    expect($explainer)->toBeInstanceOf(SpatieQueryBuilder::class);
 });
 
 it('metadataFor includes spatie QueryBuilder metadata', function (): void {
-    $metadata = CogentQueryBuilder::metadataFor(PostResource::class);
+    $metadata = QueryBuilder::metadataFor(PostResource::class);
 
     expect($metadata)->toHaveKeys(['includes', 'filters', 'sorts']);
     expect($metadata['includes'])->toBeArray();

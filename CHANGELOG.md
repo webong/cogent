@@ -44,7 +44,7 @@
 - Unified `cogent:plans --format` command (table, json, openapi, asyncapi)
 - `docs/` directory — user-facing documentation (index.md, caching.md)
 - `Model::interpret()` / `Builder::interpret()` macro — model-first Cogent queries that read the resource's `#[Filterable]`, `#[Sortable]` and `#[Includable]` declarations
-- `CogentQueryBuilder::explainer()` — access the underlying query builder
+- `QueryBuilder::explainer()` — access the underlying query builder
 - `Webong\\Cogent\\Contracts\\ParentCounts` — contract for per-parent aggregate counts (`get()`, `isTruncated()`), implemented by `BatchCountResult` with `countFor()` kept as a BC alias
 - `BatchesRelations::batchAggregateCount()` — accepts parent rows (`$parents` + `$parentKey`), per-parent casts (`$casts`), and partition closures (`$partitionBy`); constraints closure supports `(Builder, string parentAlias, int|string partition, ?int scanLimit)` signature when counting against parent rows
 - `EloquentBatchCounter::for()` — fluent API to configure parent rows, key column, casts, and partition before calling `count()`
@@ -53,7 +53,7 @@
 ### Changed
 - `cogent:asyncapi` command merged into `cogent:plans --format=asyncapi`
 - Removed `Cogent::query()` in favour of `Model::interpret()`; `Cogent::` is now settings-only
-- Renamed `CogentQueryBuilder::spatie()` to `explainer()`
+- Renamed `QueryBuilder::spatie()` to `explainer()`
 - `RememberResponse` attribute now uses `surface`/`domain` instead of `ttl`/`shared` as primary config
 - `#[Remember]` on resources now works alongside controller-level caching macros
 

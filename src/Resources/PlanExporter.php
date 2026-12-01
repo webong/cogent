@@ -7,7 +7,7 @@ namespace Webong\Cogent\Resources;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Webong\Cogent\Documentation\ClassDiscovery;
 use Webong\Cogent\Documentation\ResourceSchemaInferer;
-use Webong\Cogent\QueryBuilder\CogentQueryBuilder;
+use Webong\Cogent\QueryBuilder\QueryBuilder;
 
 /**
  * Describes what preparing resources declare, for tooling: documentation,
@@ -83,7 +83,7 @@ final class PlanExporter
             $name = class_basename($resource);
             $plans[$name] = $plan + ['schema' => $inferred['references'][$resource]];
 
-            $qbMeta = $queryBuilders[$resource] ?? CogentQueryBuilder::metadataFor($resource);
+            $qbMeta = $queryBuilders[$resource] ?? QueryBuilder::metadataFor($resource);
 
             if ($plan['requestable'] === [] && ($qbMeta['includes'] === [] && $qbMeta['filters'] === [] && $qbMeta['sorts'] === [])) {
                 continue;

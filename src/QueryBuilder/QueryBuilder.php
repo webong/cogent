@@ -40,7 +40,7 @@ use Webong\Cogent\Resources\ResourcePlan;
  * Combines with PreparesResources: spatie eager-loads includes, then
  * PreparesResources loads anything still missing and applies #[Counts].
  */
-final class CogentQueryBuilder
+final class QueryBuilder
 {
     /**
      * @param  Model|Builder|string  $model  Eloquent model, builder, or model class name

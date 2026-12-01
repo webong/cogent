@@ -34,7 +34,7 @@ final class InterpretMacro
      * Exposed so static analysis reads the same signature, which is why this
      * file is excluded from PHPStan: $this only exists once the macro is bound.
      *
-     * @return Closure(?string, ?Request): CogentQueryBuilder
+     * @return Closure(?string, ?Request): QueryBuilder
      */
     public static function closure(): Closure
     {
@@ -42,8 +42,8 @@ final class InterpretMacro
          * @param  class-string|null  $resource
          * @param  Request|null  $request
          */
-        return function (?string $resource = null, ?Request $request = null): CogentQueryBuilder {
-            return CogentQueryBuilder::for($this, $resource, $request);
+        return function (?string $resource = null, ?Request $request = null): QueryBuilder {
+            return QueryBuilder::for($this, $resource, $request);
         };
     }
 }

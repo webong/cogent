@@ -62,7 +62,7 @@ final class OutputCache
 
         $key = $this->keys->build('cogent', 'output', $resource, ['models' => $identities, 'vary' => $vary]);
 
-        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $modelsAreLazy, $build, $tenantId): array {
+        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $modelsAreLazy, $build): array {
             $outer = $this->recording;
             $this->recording = ['tags' => [], 'watch' => []];
 

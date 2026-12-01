@@ -11,6 +11,11 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use LogicException;
 use stdClass;
+use Webong\Cogent\Events\CogentCacheHit;
+use Webong\Cogent\Events\CogentCacheMiss;
+use Webong\Cogent\Events\CogentCacheSkipped;
+use Webong\Cogent\Events\CogentCacheStored;
+use Webong\Cogent\Events\CogentTagsInvalidated;
 
 final class SurfaceCache
 {
@@ -49,13 +54,20 @@ final class SurfaceCache
             $cachedPayload = $taggedCache->get($key, $cacheMissSentinel);
 
             if ($cachedPayload !== $cacheMissSentinel) {
+                event(new CogentCacheHit($key, $tags, null, $tenantId));
+
                 return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
             }
+
+            event(new CogentCacheMiss($key, $tags, null, $tenantId));
 
             $value = $callback();
 
             if ($shouldCache === null || $shouldCache()) {
                 $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
+                event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+            } else {
+                event(new CogentCacheSkipped($key, $tags, null, $tenantId));
             }
 
             return new CacheResult($value, false);
@@ -64,14 +76,21 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
+            event(new CogentCacheHit($key, $tags, null, $tenantId));
+
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
+
+        event(new CogentCacheMiss($key, $tags, null, $tenantId));
 
         $value = $callback();
 
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, $tags, $ttl);
+            event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+        } else {
+            event(new CogentCacheSkipped($key, $tags, null, $tenantId));
         }
 
         return new CacheResult($value, false);
@@ -104,8 +123,12 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
+            event(new CogentCacheHit($key, [], null, $tenantId));
+
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
+
+        event(new CogentCacheMiss($key, [], null, $tenantId));
 
         [$value, $tags] = $callback();
 
@@ -116,6 +139,9 @@ final class SurfaceCache
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
+            event(new CogentCacheStored($key, $tags, $ttl, null, $tenantId));
+        } else {
+            event(new CogentCacheSkipped($key, $tags, null, $tenantId));
         }
 
         return new CacheResult($value, false);
@@ -139,25 +165,25 @@ final class SurfaceCache
 
         if ($this->usesStoreTags()) {
             $this->cache->tags($tags)->flush();
+        } else {
+            $keys = [];
 
-            return;
+            foreach ($tags as $tag) {
+                /** @var array<int, string> $indexedKeys */
+                $indexedKeys = $this->cache->get($this->fallbackIndexKey($tag), []);
+                $keys = [...$keys, ...$indexedKeys];
+            }
+
+            foreach (array_unique($keys) as $key) {
+                $this->cache->forget($key);
+            }
+
+            foreach ($tags as $tag) {
+                $this->cache->forget($this->fallbackIndexKey($tag));
+            }
         }
 
-        $keys = [];
-
-        foreach ($tags as $tag) {
-            /** @var array<int, string> $indexedKeys */
-            $indexedKeys = $this->cache->get($this->fallbackIndexKey($tag), []);
-            $keys = [...$keys, ...$indexedKeys];
-        }
-
-        foreach (array_unique($keys) as $key) {
-            $this->cache->forget($key);
-        }
-
-        foreach ($tags as $tag) {
-            $this->cache->forget($this->fallbackIndexKey($tag));
-        }
+        event(new CogentTagsInvalidated($tags, $tenantId));
     }
 
     /**

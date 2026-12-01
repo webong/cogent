@@ -3,10 +3,16 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Webong\Cogent\Cache\CacheKeyBuilder;
 use Webong\Cogent\Cache\SurfaceCache;
+use Webong\Cogent\Events\CogentCacheHit;
+use Webong\Cogent\Events\CogentCacheMiss;
+use Webong\Cogent\Events\CogentCacheSkipped;
+use Webong\Cogent\Events\CogentCacheStored;
+use Webong\Cogent\Events\CogentTagsInvalidated;
 
 it('preserves zero and empty key segments', function (array $segments, string $expected): void {
     expect((new CacheKeyBuilder)->build('reports', 'exports', 'list', [], $segments))
@@ -356,4 +362,70 @@ it('invalidates tenant-scoped tags', function (): void {
     expect($second->hit)->toBeFalse()
         ->and($second->value)->toBe('new-value')
         ->and($callbacks)->toBe(2);
+});
+
+it('dispatches CogentCacheHit when a cached entry is found', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store());
+    $cache->remember('report', ['reports'], 60, fn (): string => 'value');
+    $cache->remember('report', ['reports'], 60, fn (): string => 'should-not-run');
+
+    Event::assertDispatched(CogentCacheHit::class, fn (CogentCacheHit $e): bool => $e->key === 'report');
+    Event::assertDispatched(CogentCacheMiss::class, fn (CogentCacheMiss $e): bool => $e->key === 'report');
+});
+
+it('dispatches CogentCacheMiss when a cached entry is not found', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store());
+    $cache->remember('report', ['reports'], 60, fn (): string => 'value');
+
+    Event::assertDispatched(CogentCacheMiss::class, fn (CogentCacheMiss $e): bool => $e->key === 'report');
+    Event::assertDispatched(CogentCacheStored::class, fn (CogentCacheStored $e): bool => $e->key === 'report');
+});
+
+it('dispatches CogentCacheStored after a value is written', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store());
+    $cache->remember('report', ['reports'], 60, fn (): string => 'value');
+
+    Event::assertDispatched(CogentCacheStored::class, function (CogentCacheStored $e): bool {
+        return $e->key === 'report' && $e->ttl === 60;
+    });
+});
+
+it('dispatches CogentCacheSkipped when shouldCache declines', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store());
+    $cache->remember('report', ['reports'], 60, fn (): string => 'value', fn (): bool => false);
+
+    Event::assertDispatched(CogentCacheSkipped::class, fn (CogentCacheSkipped $e): bool => $e->key === 'report');
+    Event::assertNotDispatched(CogentCacheStored::class);
+});
+
+it('dispatches CogentTagsInvalidated after invalidateTags', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store(), useStoreTags: false);
+    $cache->invalidateTags(['reports', 'users:1']);
+
+    Event::assertDispatched(CogentTagsInvalidated::class, function (CogentTagsInvalidated $e): bool {
+        return $e->tags === ['reports', 'users:1'];
+    });
+});
+
+it('dispatches tenant-scoped events when tenantId is provided', function (): void {
+    Event::fake();
+
+    $cache = new SurfaceCache(Cache::store(), useStoreTags: false);
+    $cache->remember('report', ['reports'], 60, fn (): string => 'value', null, 'tenant-1');
+    $cache->remember('report', ['reports'], 60, fn (): string => 'should-not-run', null, 'tenant-1');
+    $cache->invalidateTags(['reports'], 'tenant-1');
+
+    Event::assertDispatched(CogentCacheStored::class, fn (CogentCacheStored $e): bool => $e->tenantId === 'tenant-1');
+    Event::assertDispatched(CogentCacheHit::class, fn (CogentCacheHit $e): bool => $e->tenantId === 'tenant-1');
+    Event::assertDispatched(CogentTagsInvalidated::class, fn (CogentTagsInvalidated $e): bool => $e->tenantId === 'tenant-1');
 });

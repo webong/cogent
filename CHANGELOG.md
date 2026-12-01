@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Cache lifecycle events dispatched from `SurfaceCache` (and forwarded through `OutputCache`): `CogentCacheHit`, `CogentCacheMiss`, `CogentCacheStored`, `CogentCacheSkipped`, `CogentTagsInvalidated` (#27)
 - `SurfaceCache::remember()` and `rememberUsing()` accept a `shouldCache` closure, evaluated after the callback and before storing, so callers can skip caching output that depends on state computed during rendering (#21)
 - `OutputCache::remember()` accepts a `$shouldCache` closure and forwards it to `SurfaceCache` (#21)
 - `Remember` attribute accepts a `when` closure; `PreparesResources::remember()` accepts a `when` argument; `resolve()` skips caching when `when` returns false (#15)

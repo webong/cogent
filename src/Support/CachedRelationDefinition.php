@@ -70,10 +70,11 @@ final readonly class CachedRelationDefinition
     }
 
     /**
+     * @param  Model  $parent  The parent model the relation is being resolved for.
      * @param  list<mixed>  $localValues
      * @return Collection<array-key, mixed>
      */
-    public function resolve(array $localValues): Collection
+    public function resolve(Model $parent, array $localValues): Collection
     {
         $query = $this->baseQuery ? clone $this->baseQuery : (new $this->relatedClass)->newQuery();
         $related = new $this->relatedClass;
@@ -83,7 +84,7 @@ final readonly class CachedRelationDefinition
         }
 
         if ($this->resolver !== null) {
-            return $this->resolverCallback()($query, $localValues);
+            return $this->resolverCallback()($parent, $query, $localValues);
         }
 
         if ($this->many) {
@@ -125,14 +126,26 @@ final readonly class CachedRelationDefinition
     }
 
     /**
-     * @return Closure(Builder, list<mixed>): Collection<array-key, mixed>
+     * @return Closure
      */
     private function resolverCallback(): Closure
     {
         $resolver = $this->resolver;
 
         if ($resolver instanceof Closure) {
-            return $resolver;
+            $reflection = new \ReflectionFunction($resolver);
+            $paramCount = $reflection->getNumberOfParameters();
+
+            if ($paramCount >= 3) {
+                return $resolver;
+            }
+
+            // Backwards-compatible 2-parameter resolver: (Builder, list<mixed>)
+            $inner = $resolver;
+
+            return static function (Model $parent, Builder $query, array $localValues) use ($inner): Collection {
+                return $inner($query, $localValues);
+            };
         }
 
         if (! is_subclass_of($resolver, CachedRelationResolver::class)) {

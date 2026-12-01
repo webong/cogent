@@ -163,11 +163,45 @@ trait BatchesRelations
         }
 
         $qualifiedGroupBy = $query->getModel()->qualifyColumn($groupBy);
+
+        // When parent rows are provided, build a derived parent table so
+        // constraints can reference per-parent columns (issue #14). The parent
+        // table alias is passed to constraints instead of $qualifiedGroupBy.
+        $parentTableAlias = null;
+        $parentTableQuery = null;
+        $constraintsParentAlias = $qualifiedGroupBy;
+
+        if ($parents !== null) {
+            $parentTableAlias = 'batch_parents';
+            $constraintsParentAlias = $parentTableAlias;
+
+            $parentKeyColumn = $parentKey;
+            $parentTableQuery = null;
+
+            foreach ($parents as $parent) {
+                $rawKey = is_array($parent) ? ($parent[$parentKey] ?? null) : $parent;
+                $cast = $casts[$parentKey] ?? null;
+                $key = $this->castParentKey($rawKey, $cast);
+
+                if ($key === null) {
+                    continue;
+                }
+
+                // Build a single-row subquery selecting the parent key value.
+                $rowQuery = $query->getModel()->newQuery()
+                    ->selectRaw('? as batch_parent_key', [(string) $key]);
+
+                $parentTableQuery = $parentTableQuery === null
+                    ? $rowQuery
+                    : $parentTableQuery->unionAll($rowQuery);
+            }
+        }
+
         $constraintsWithPartition = $constraints !== null && $partitionBy !== null
-            ? static function (Builder $query) use ($constraints, $qualifiedGroupBy, $scanLimit): void {
+            ? static function (Builder $query) use ($constraints, $constraintsParentAlias, $scanLimit): void {
                 // The partition is resolved per-parent in the caller; here we
                 // pass a placeholder that the per-partition call overrides.
-                $constraints($query, $qualifiedGroupBy, '', $scanLimit);
+                $constraints($query, $constraintsParentAlias, '', $scanLimit);
             }
         : $constraints;
 
@@ -201,8 +235,8 @@ trait BatchesRelations
                     parentIds: $partitionIds,
                     cap: $cap,
                     constraints: $constraints !== null
-                        ? static function (Builder $q) use ($constraints, $qualifiedGroupBy, $partition, $scanLimit): void {
-                            $constraints($q, $qualifiedGroupBy, $partition, $scanLimit);
+                        ? static function (Builder $q) use ($constraints, $constraintsParentAlias, $partition, $scanLimit): void {
+                            $constraints($q, $constraintsParentAlias, $partition, $scanLimit);
                         }
                     : null,
                     cacheKey: $cacheKey,
@@ -219,6 +253,24 @@ trait BatchesRelations
             }
 
             $result = new BatchCountResult($mergedCounts, $mergedTruncated);
+        } elseif ($parentTableAlias !== null && $parentTableQuery !== null) {
+            // Parent-row mode with derived table: joinLateral so constraints
+            // can reference per-parent columns.
+            $result = Container::getInstance()->make(EloquentBatchCounter::class)->count(
+                query: $query,
+                groupBy: $qualifiedGroupBy,
+                parentIds: $ids,
+                cap: $cap,
+                constraints: $constraintsWithPartition,
+                cacheKey: $cacheKey,
+                ttl: $ttl,
+                cacheContext: $cacheContext,
+                parents: $parents,
+                parentKey: $parentKey,
+                casts: $casts,
+                parentTableAlias: $parentTableAlias,
+                parentTableQuery: $parentTableQuery,
+            );
         } else {
             $result = Container::getInstance()->make(EloquentBatchCounter::class)->count(
                 query: $query,

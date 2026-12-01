@@ -82,7 +82,12 @@ final class RememberResponseMiddleware
             return $next($request);
         }
 
-        $ttl = (int) ($surfaceConfig['ttl'] ?? 60);
+        // Resolve TTL: per-request closure takes precedence over surface config.
+        if ($config->ttl instanceof Closure) {
+            $ttl = (int) ($config->ttl)($request);
+        } else {
+            $ttl = (int) ($config->ttl ?? ($surfaceConfig['ttl'] ?? 60));
+        }
 
         if ($ttl <= 0) {
             return $next($request);

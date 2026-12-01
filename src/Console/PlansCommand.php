@@ -104,7 +104,7 @@ final class PlansCommand extends Command
             array_map(static fn (array $plan): array => [
                 $plan['resource'],
                 implode(', ', array_keys($plan['includes'])),
-                implode(', ', $plan['counts']),
+                implode(', ', array_keys($plan['counts'])),
                 implode(', ', $plan['requestable']),
                 $plan['remember'] === null ? '' : $plan['remember']['ttl'].'s'.($plan['remember']['shared'] ? ', shared' : ''),
             ], $plans),

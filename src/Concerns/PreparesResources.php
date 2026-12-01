@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Concerns;
 
+use Closure;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -36,6 +37,8 @@ trait PreparesResources
 
     private ?Remember $cogentRemember = null;
 
+    private ?Closure $cogentRememberWhen = null;
+
     /**
      * Skip preparing and caching, because whoever built this resource already did.
      *
@@ -53,11 +56,13 @@ trait PreparesResources
      * Cache what this resource renders for the given number of seconds, like #[Remember].
      * Each authenticated user gets their own entry unless it is shared.
      *
+     * @param  Closure(Request): bool|null  $when  Only cache when this returns true. Null = always cache.
      * @return $this
      */
-    public function remember(int $seconds, bool $shared = false): static
+    public function remember(int $seconds, bool $shared = false, ?Closure $when = null): static
     {
         $this->cogentRemember = new Remember($seconds, $shared);
+        $this->cogentRememberWhen = $when;
 
         return $this;
     }
@@ -79,6 +84,14 @@ trait PreparesResources
             return RenderGuard::watch(static::class, fn (): array => parent::resolve($request));
         }
 
+        // Conditional caching: only cache when `when` returns true.
+        $when = $this->cogentRememberWhen ?? $remember->when;
+        if ($when !== null && ! $when($request)) {
+            $this->prepareOnce($request);
+
+            return RenderGuard::watch(static::class, fn (): array => parent::resolve($request));
+        }
+
         return Container::getInstance()->make(OutputCache::class)->remember(
             $this->cacheName(),
             $models,
@@ -89,6 +102,7 @@ trait PreparesResources
 
                 return ResourcePayload::encode(RenderGuard::watch(static::class, fn (): array => parent::resolve($request)));
             },
+            $when,
         );
     }
 

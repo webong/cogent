@@ -147,12 +147,14 @@ final class ResourcePreparer
 
     /**
      * @param  CogentCollection<int, Model>  $models
-     * @param  list<string>  $counts
+     * @param  array<string, array{cap?: int, truncated?: string}>  $counts
      */
     private function applyCounts(CogentCollection $models, array $counts): void
     {
-        foreach ($counts as $relation) {
+        foreach ($counts as $relation => $config) {
             $attribute = Str::snake($relation).'_count';
+            $cap = $config['cap'] ?? null;
+            $truncatedAttribute = $config['truncated'] ?? null;
 
             $missing = $models->reject(
                 fn (Model $model): bool => array_key_exists($attribute, $model->getAttributes()),
@@ -167,7 +169,20 @@ final class ResourcePreparer
             }
 
             if ($missing->first()->{$relation}() instanceof HasOneOrMany) {
-                $missing->batchCount($relation);
+                if ($cap !== null || $truncatedAttribute !== null) {
+                    $missing->batchAggregateCount(
+                        attribute: $attribute,
+                        query: $missing->first()->{$relation}()->getQuery(),
+                        groupBy: $missing->first()->{$relation}()->getRelated()->qualifyColumn(
+                            $missing->first()->{$relation}()->getForeignKeyName()
+                        ),
+                        cap: $cap,
+                        truncatedAttribute: $truncatedAttribute,
+                        parentKey: $missing->first()->getKeyName(),
+                    );
+                } else {
+                    $missing->batchCount($relation);
+                }
             } else {
                 $missing->loadCount($relation);
             }

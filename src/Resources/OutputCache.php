@@ -45,9 +45,10 @@ final class OutputCache
      * @param  list<Model>  $models  The models being rendered, in order.
      * @param  array<string, mixed>  $vary  Anything else the output depends on.
      * @param  Closure(): array<mixed>  $build
+     * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      * @return array<mixed>
      */
-    public function remember(string $resource, array $models, array $vary, int $ttl, Closure $build): array
+    public function remember(string $resource, array $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null): array
     {
         $identities = implode(',', array_map(
             static fn (Model $model): string => $model::class.':'.$model->getKey(),
@@ -82,7 +83,7 @@ final class OutputCache
             }
 
             return [$value, array_keys($recorded['tags'])];
-        })->value;
+        }, $shouldCache)->value;
     }
 
     public function isRecording(): bool

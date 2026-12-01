@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Concerns;
 
+use Illuminate\Container\Container;
 use Illuminate\Database\Eloquent\Model;
+use InvalidArgumentException;
+use Webong\Cogent\Support\CachedRelationRegistry;
 
 /**
  * @template TModel of Model
  *
  * @mixin \Illuminate\Database\Eloquent\Collection<int, TModel>
+ *
+ * @method $this loadMissingCached(string $relation)
  */
 trait IncludesRelations
 {
@@ -114,6 +119,8 @@ trait IncludesRelations
             ->unique(fn (Model $model): string => $this->relationIdentityKey($model))
             ->groupBy(fn (Model $model): string => $model::class);
 
+        $registry = Container::getInstance()->make(CachedRelationRegistry::class);
+
         foreach ($relationsByClass as $modelClass => $relations) {
             $models = $relatedModelsByClass->get($modelClass);
 
@@ -123,7 +130,20 @@ trait IncludesRelations
 
             /** @var Model $first */
             $first = $models->first();
-            $first->newCollection($models->all())->loadMissing($relations);
+            $collection = $first->newCollection($models->all());
+
+            foreach ((array) $relations as $relation) {
+                try {
+                    $registry->for($modelClass, $relation);
+                    if (method_exists($collection, 'loadMissingCached')) {
+                        $collection->loadMissingCached($relation);
+                    } else {
+                        $collection->loadMissing($relation);
+                    }
+                } catch (InvalidArgumentException) {
+                    $collection->loadMissing($relation);
+                }
+            }
         }
 
         return $this;

@@ -533,6 +533,10 @@ trait PlugsRelations
                 foreach ($related->all() as $item) {
                     $collected[] = $item;
                 }
+            } elseif ($related instanceof SupportCollection) {
+                foreach ($related->filter(fn (mixed $item): bool => $item instanceof Model)->all() as $item) {
+                    $collected[] = $item;
+                }
             }
         }
 

@@ -33,7 +33,7 @@ final class EloquentBatchCounter
      * ```php
      * $counter->for(
      *     $parents,                 // IDs, or one row per parent
-     *     'conversation_id',        // key column inside each row
+     *     'conversation_id',        // key column inside each row (nullable for plain ID lists)
      *     casts: ['conversation_id' => 'ulid'],
      *     partitionBy: fn (array $parent): string =>
      *         $parent['last_viewed_message_id'] === null ? 'unanchored' : 'anchored',
@@ -49,7 +49,7 @@ final class EloquentBatchCounter
      */
     public function for(
         array $parents,
-        string $parentKey,
+        ?string $parentKey = null,
         array $casts = [],
         ?Closure $partitionBy = null,
     ): self {
@@ -68,6 +68,8 @@ final class EloquentBatchCounter
      * @param  list<int|string>  $parentIds
      * @param  (Closure(Builder<TModel>): (Builder<TModel>|void))|(Closure(Builder<TModel>, string, int|string, ?int): (Builder<TModel>|void))|null  $constraints
      * @param  array<string, string>  $casts
+     * @param  string|null  $parentTableAlias  Alias for the derived parent table when using joinLateral (issue #14).
+     * @param  Builder|null  $parentTableQuery  Query producing the derived parent table rows.
      */
     public function count(
         Builder $query,
@@ -83,6 +85,9 @@ final class EloquentBatchCounter
         ?string $parentKey = null,
         array $casts = [],
         ?Closure $partitionBy = null,
+        // Derived parent table support (issue #14)
+        ?string $parentTableAlias = null,
+        ?Builder $parentTableQuery = null,
     ): BatchCountResult {
         if ($cap !== null && $cap < 0) {
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
@@ -138,6 +143,27 @@ final class EloquentBatchCounter
                 $cacheKey,
                 $ttl,
                 $cacheContext,
+            );
+        }
+
+        // Derived parent table support: joinLateral against parent rows so
+        // constraints can reference per-parent columns (issue #14).
+        if ($parentTableAlias !== null && $parentTableQuery !== null && $parents !== null) {
+            return $this->countWithParentTable(
+                $query,
+                $groupBy,
+                $parents,
+                $parentKey,
+                $casts,
+                $partitionBy,
+                $cap,
+                $scanLimit,
+                $constraints,
+                $cacheKey,
+                $ttl,
+                $cacheContext,
+                $parentTableAlias,
+                $parentTableQuery,
             );
         }
 
@@ -210,19 +236,38 @@ final class EloquentBatchCounter
      */
     public function countUpTo(Builder $query, int $cap = 100): int
     {
+        return $this->countUpToResult($query, $cap)['count'];
+    }
+
+    /**
+     * Count a scoped query without scanning more than `cap + 1` rows, and
+     * report whether the real count exceeded the cap.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return array{count: int, truncated: bool}
+     */
+    public function countUpToResult(Builder $query, int $cap = 100): array
+    {
         if ($cap < 0) {
             throw new InvalidArgumentException('$countCap must be null or a non-negative integer.');
         }
 
         if ($cap === 0) {
-            return 0;
+            return ['count' => 0, 'truncated' => false];
         }
 
-        $boundedRows = (clone $query)->reorder()->selectRaw('1')->limit($cap);
+        $boundedRows = (clone $query)->reorder()->selectRaw('1')->limit($cap + 1);
 
-        return (int) $query->getModel()->getConnection()->query()
+        $count = (int) $query->getModel()->getConnection()->query()
             ->fromSub($boundedRows->toBase(), 'capped_rows')
             ->count();
+
+        return [
+            'count' => min($count, $cap),
+            'truncated' => $count > $cap,
+        ];
     }
 
     /**
@@ -379,6 +424,105 @@ final class EloquentBatchCounter
         }
 
         return new BatchCountResult($mergedCounts, $mergedTruncated);
+    }
+
+    /**
+     * Count related rows per parent using a derived parent table and a
+     * correlated bounded subquery, so constraints can reference per-parent
+     * columns through the parent table alias.
+     *
+     * @param  Builder  $query
+     * @param  list<array|int|string>  $parents
+     * @param  array<string, string>  $casts
+     * @param  string  $parentTableAlias
+     * @param  Builder  $parentTableQuery
+     */
+    /**
+     * Count related rows per parent using per-parent bounded subqueries with
+     * UNION ALL. The parent table alias is forwarded to constraints closures
+     * so they can reference per-parent columns in their own SQL construction.
+     *
+     * @param  Builder  $query
+     * @param  list<array|int|string>  $parents
+     * @param  array<string, string>  $casts
+     * @param  string  $parentTableAlias
+     */
+    private function countWithParentTable(
+        Builder $query,
+        string $groupBy,
+        array $parents,
+        ?string $parentKey,
+        array $casts,
+        ?Closure $partitionBy,
+        ?int $cap,
+        ?int $scanLimit,
+        ?Closure $constraints,
+        ?string $cacheKey,
+        int|DateTimeInterface|null $ttl,
+        ?string $cacheContext,
+        string $parentTableAlias,
+        Builder $parentTableQuery,
+    ): BatchCountResult {
+        $connection = $query->getModel()->getConnection();
+        $parentKeyColumn = $parentKey ?? $groupBy;
+
+        $batch = null;
+
+        foreach ($parents as $parent) {
+            $rawKey = is_array($parent) ? ($parent[$parentKeyColumn] ?? null) : $parent;
+            $cast = $casts[$parentKeyColumn] ?? null;
+            $key = $this->castParentKey($rawKey, $cast);
+            if ($key === null) {
+                continue;
+            }
+
+            $builder = $connection->query();
+
+            $boundedRows = (clone $query)
+                ->reorder()
+                ->where($groupBy, $key)
+                ->selectRaw('1')
+                ->limit($scanLimit ?? ($cap ?? PHP_INT_MAX));
+
+            // Apply constraints with the parent table alias so closures can
+            // reference per-parent columns (e.g. $alias.last_viewed_message_id).
+            if ($constraints !== null) {
+                $boundedRows = $this->applyConstraints(
+                    $boundedRows,
+                    $constraints,
+                    qualifiedGroupBy: $parentTableAlias,
+                    partition: '',
+                    scanLimit: $scanLimit,
+                );
+            }
+
+            $count = $builder
+                ->fromSub($boundedRows->toBase(), 'capped_rows')
+                ->selectRaw('CAST(? AS TEXT) as batch_parent_id, COUNT(*) as aggregate', [(string) $key]);
+
+            $batch = $batch === null ? $count : $batch->unionAll($count);
+        }
+
+        if ($batch === null) {
+            return BatchCountResult::empty();
+        }
+
+        $rows = $batch->get();
+
+        /** @var Collection<int|string, int> $counts */
+        $counts = new Collection;
+        /** @var Collection<int|string, bool> $truncated */
+        $truncated = new Collection;
+
+        foreach ($rows as $row) {
+            $attributes = (array) $row;
+            $key = (string) ($attributes['batch_parent_id'] ?? null);
+            $aggregate = (int) ($attributes['aggregate'] ?? 0);
+            $counts[$key] = $cap !== null ? min($aggregate, $cap) : $aggregate;
+            $truncated[$key] = $cap !== null && $aggregate > $cap;
+        }
+
+        return new BatchCountResult($counts, $truncated);
     }
 
     /**

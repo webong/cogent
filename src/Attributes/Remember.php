@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Webong\Cogent\Attributes;
 
 use Attribute;
+use Closure;
+use Illuminate\Http\Request;
 
 /**
  * Cache what a resource renders for the given number of seconds. The entry is
@@ -16,6 +18,10 @@ use Attribute;
  *
  *     #[Remember(300)]
  *     #[Remember(300, shared: true)]
+ *
+ * Conditional caching — only cache when `when` returns true:
+ *
+ *     #[Remember(300, when: fn (Request $request) => $request->query('cache') === '1')]
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final class Remember
@@ -23,6 +29,7 @@ final class Remember
     public function __construct(
         public readonly int $ttl,
         public readonly bool $shared = false,
+        public readonly ?Closure $when = null,
     ) {
     }
 }

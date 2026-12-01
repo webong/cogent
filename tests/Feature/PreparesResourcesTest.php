@@ -49,7 +49,7 @@ it('reads includes and counts declared with attributes', function (): void {
     $plan = ResourcePlan::for(PostResource::class);
 
     expect($plan->includes)->toBe(['author' => UserResource::class])
-        ->and($plan->counts)->toBe(['comments'])
+        ->and($plan->counts)->toBe(['comments' => []])
         ->and($plan->hasHook)->toBeFalse();
 });
 

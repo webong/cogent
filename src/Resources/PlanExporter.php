@@ -46,7 +46,7 @@ final class PlanExporter
             'resource' => $resource,
             'includes' => $plan->includes,
             'includable' => $plan->includable,
-            'counts' => $plan->counts,
+            'counts' => array_keys($plan->counts),
             'prepare' => $plan->hasHook,
             'remember' => $plan->remember === null ? null : ['ttl' => $plan->remember->ttl, 'shared' => $plan->remember->shared],
             'requestable' => $this->requestable($resource),

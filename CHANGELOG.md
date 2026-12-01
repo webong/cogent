@@ -4,6 +4,17 @@
 
 ### Added
 - `SurfaceCache::remember()` and `rememberUsing()` accept a `shouldCache` closure, evaluated after the callback and before storing, so callers can skip caching output that depends on state computed during rendering (#21)
+- `OutputCache::remember()` accepts a `$shouldCache` closure and forwards it to `SurfaceCache` (#21)
+- `Remember` attribute accepts a `when` closure; `PreparesResources::remember()` accepts a `when` argument; `resolve()` skips caching when `when` returns false (#15)
+- `RememberResponse` attribute accepts `ttl` as `int|Closure(Request): int|null`; the middleware resolves the closure per request and treats `ttl <= 0` as "do not cache" (#18)
+- `Counts` attribute accepts per-relation config: `#[Counts(['comments' => ['cap' => 100, 'truncated' => 'counts_truncated']])]`, applied through `batchAggregateCount()` (#20)
+- `ResourcePlan::counts()` is now `array<string, array{cap?: int, truncated?: string}>` instead of `list<string>` (#20)
+- `EloquentBatchCounter::countUpToResult()` returns `['count' => int, 'truncated' => bool]`; `countUpTo(): int` kept as BC alias (#16)
+- `EloquentBatchCounter::for()` accepts nullable `$parentKey` for plain ID lists (#22)
+- `PlugsRelations::collectLoadedRelationModels()` handles `SupportCollection` relations in addition to `Model` and `EloquentCollection` (#17)
+- `IncludesRelations::includeMissingMorph()` resolves each relation through `CachedRelationRegistry` and uses `loadMissingCached()` when cacheable, falling back to `loadMissing()` (#19)
+- `CachedRelationResolver::resolve(Model $parent, Builder $query, array $localValues)` receives the parent model; `CachedRelationDefinition::resolve()` accepts a parent model; `resolverCallback()` supports 2-param (BC) and 3-param closures (#23)
+- `BatchesRelations::batchAggregateCount()` parent-row mode builds a derived parent table and passes the parent table alias as the 2nd argument to constraints closures instead of `$qualifiedGroupBy` (#14)
 
 ### Fixed
 - `batchAggregateCount()` passes `cap + 1` (not `cap`) as `scanLimit` to constraints closures, matching `fetchCappedCounts()` so truncation is correctly detected when a constraint applies `limit($scanLimit)` (#13)

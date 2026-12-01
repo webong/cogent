@@ -40,6 +40,14 @@ use Illuminate\Http\Request;
  *         domain: 'posts',
  *         when: fn (Request $request) => $request->query('cache') === '1'
  *     )]
+ *
+ * TTL can be a per-request closure:
+ *
+ *     #[RememberResponse(
+ *         surface: 'list',
+ *         domain: 'posts',
+ *         ttl: fn (Request $request) => $request->query('page', 1) > 1 ? 86400 : 60
+ *     )]
  */
 #[\Attribute(\Attribute::TARGET_METHOD)]
 final class RememberResponse
@@ -50,6 +58,7 @@ final class RememberResponse
      * @param  list<string|Closure(Request): mixed>  $vary  Request input keys or closures that differentiate the cache entry.
      * @param  bool  $shared  One entry for everyone instead of per authenticated user.
      * @param  Closure(Request): bool|null  $when  Only cache when this returns true. Null = always cache.
+     * @param  int|Closure(Request): int|null  $ttl  TTL in seconds, or a closure receiving the request and returning a TTL. Null uses the configured surface TTL.
      */
     public function __construct(
         public string $surface = 'list',
@@ -57,6 +66,7 @@ final class RememberResponse
         public array $vary = [],
         public bool $shared = false,
         public ?Closure $when = null,
+        public int|Closure|null $ttl = null,
     ) {
     }
 }

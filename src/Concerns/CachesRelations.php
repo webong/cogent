@@ -49,13 +49,14 @@ trait CachesRelations
         }
 
         $definition = $this->cachedRelationDefinition($relation);
+        $parent = $this->first();
 
         if ($definition->many) {
             return $this->plugCachedCollection(
                 relation: $relation,
                 localKey: $definition->localKey,
                 relatedClass: $definition->relatedClass,
-                resolver: $definition->resolve(...),
+                resolver: fn (array $localValues): Collection => $definition->resolve($parent, $localValues),
                 cacheKey: fn (mixed $value, ?Model $model = null): string => $definition->cacheKeyFor($value, $model),
                 ttl: $definition->ttl,
                 collectionClass: $definition->collectionClass ?? Collection::class,
@@ -67,7 +68,7 @@ trait CachesRelations
             relation: $relation,
             localKey: $definition->localKey,
             relatedClass: $definition->relatedClass,
-            resolver: $definition->resolve(...),
+            resolver: fn (array $localValues): Collection => $definition->resolve($parent, $localValues),
             cacheKey: fn (mixed $value, ?Model $model = null): string => $definition->cacheKeyFor($value, $model),
             ttl: $definition->ttl,
         );
@@ -80,13 +81,14 @@ trait CachesRelations
         }
 
         $definition = $this->cachedRelationDefinition($relation);
+        $parent = $this->first();
 
         if ($definition->many) {
             return $this->plugCachedCollection(
                 relation: $relation,
                 localKey: $definition->localKey,
                 relatedClass: $definition->relatedClass,
-                resolver: $definition->resolve(...),
+                resolver: fn (array $localValues): Collection => $definition->resolve($parent, $localValues),
                 cacheKey: fn (mixed $value, ?Model $model = null): string => $definition->cacheKeyFor($value, $model),
                 ttl: $definition->ttl,
                 collectionClass: $definition->collectionClass ?? Collection::class,
@@ -98,7 +100,7 @@ trait CachesRelations
             relation: $relation,
             localKey: $definition->localKey,
             relatedClass: $definition->relatedClass,
-            resolver: $definition->resolve(...),
+            resolver: fn (array $localValues): Collection => $definition->resolve($parent, $localValues),
             cacheKey: fn (mixed $value, ?Model $model = null): string => $definition->cacheKeyFor($value, $model),
             ttl: $definition->ttl,
         );

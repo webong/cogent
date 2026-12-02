@@ -18,7 +18,7 @@ final class EloquentBatchCounter
      */
     private ?array $forParents = null;
 
-    private string $forParentKey = '';
+    private ?string $forParentKey = null;
 
     /**
      * @var array<string, string>

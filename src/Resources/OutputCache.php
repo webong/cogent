@@ -47,9 +47,10 @@ final class OutputCache
      * @param  Closure(): array<mixed>  $build
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      * @param  string|null  $tenantId  Tenant ID to scope the cache key and tags by, for multi-tenant isolation.
+     * @param  string|null  $surface  Surface name for cache event context.
      * @return array<mixed>
      */
-    public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null): array
+    public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): array
     {
         $modelsAreLazy = $models instanceof Closure;
 
@@ -88,10 +89,11 @@ final class OutputCache
                 foreach ($recorded['watch'] as $class => $columns) {
                     $this->recording['watch'][$class] = ($this->recording['watch'][$class] ?? []) + $columns;
                 }
+
             }
 
             return [$value, array_keys($recorded['tags'])];
-        }, $shouldCache, $tenantId)->value;
+        }, $shouldCache, $tenantId, $surface)->value;
     }
 
     public function isRecording(): bool

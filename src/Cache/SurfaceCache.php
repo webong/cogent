@@ -34,8 +34,9 @@ final class SurfaceCache
      * @param  array<int, string>  $tags
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      * @param  string|null  $tenantId  Tenant ID to scope the key and tags by, for multi-tenant isolation.
+     * @param  string|null  $surface  Surface name for event context.
      */
-    public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null): CacheResult
+    public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
         if ($ttl <= 0) {
             return new CacheResult($callback(), false);
@@ -54,20 +55,20 @@ final class SurfaceCache
             $cachedPayload = $taggedCache->get($key, $cacheMissSentinel);
 
             if ($cachedPayload !== $cacheMissSentinel) {
-                event(new CacheHit($key, $tags, null, $tenantId));
+                event(new CacheHit($key, $tags, $surface, $tenantId));
 
                 return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
             }
 
-            event(new CacheMiss($key, $tags, null, $tenantId));
+            event(new CacheMiss($key, $tags, $surface, $tenantId));
 
             $value = $callback();
 
             if ($shouldCache === null || $shouldCache()) {
                 $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
-                event(new CacheStored($key, $tags, $ttl, null, $tenantId));
+                event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
             } else {
-                event(new CacheSkipped($key, $tags, null, $tenantId));
+                event(new CacheSkipped($key, $tags, $surface, $tenantId));
             }
 
             return new CacheResult($value, false);
@@ -76,21 +77,21 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
-            event(new CacheHit($key, $tags, null, $tenantId));
+            event(new CacheHit($key, $tags, $surface, $tenantId));
 
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
 
-        event(new CacheMiss($key, $tags, null, $tenantId));
+        event(new CacheMiss($key, $tags, $surface, $tenantId));
 
         $value = $callback();
 
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, $tags, $ttl);
-            event(new CacheStored($key, $tags, $ttl, null, $tenantId));
+            event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
         } else {
-            event(new CacheSkipped($key, $tags, null, $tenantId));
+            event(new CacheSkipped($key, $tags, $surface, $tenantId));
         }
 
         return new CacheResult($value, false);
@@ -104,8 +105,9 @@ final class SurfaceCache
      * @param  Closure(): array{0: mixed, 1: array<int, string>}  $callback
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      * @param  string|null  $tenantId  Tenant ID to scope the key and tags by, for multi-tenant isolation.
+     * @param  string|null  $surface  Surface name for event context.
      */
-    public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null): CacheResult
+    public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
         if ($this->usesStoreTags()) {
             throw new LogicException('Tags known only after the value is built need a SurfaceCache that does not use store tags.');
@@ -123,12 +125,12 @@ final class SurfaceCache
         $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
 
         if ($cachedPayload !== $cacheMissSentinel) {
-            event(new CacheHit($key, [], null, $tenantId));
+            event(new CacheHit($key, [], $surface, $tenantId));
 
             return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
         }
 
-        event(new CacheMiss($key, [], null, $tenantId));
+        event(new CacheMiss($key, [], $surface, $tenantId));
 
         [$value, $tags] = $callback();
 
@@ -139,9 +141,9 @@ final class SurfaceCache
         if ($shouldCache === null || $shouldCache()) {
             $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
             $this->registerFallbackIndexes($key, array_values(array_unique($tags)), $ttl);
-            event(new CacheStored($key, $tags, $ttl, null, $tenantId));
+            event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
         } else {
-            event(new CacheSkipped($key, $tags, null, $tenantId));
+            event(new CacheSkipped($key, $tags, $surface, $tenantId));
         }
 
         return new CacheResult($value, false);

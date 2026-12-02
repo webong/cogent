@@ -52,6 +52,7 @@ final class OutputCache
      */
     public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): array
     {
+        error_log("OUTPUT CACHE REMEMBER: resource={$resource}, ttl={$ttl}, tenantId={$tenantId}, surface={$surface}");
         $modelsAreLazy = $models instanceof Closure;
 
         $identities = $modelsAreLazy

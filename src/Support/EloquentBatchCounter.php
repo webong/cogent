@@ -53,12 +53,13 @@ final class EloquentBatchCounter
         array $casts = [],
         ?Closure $partitionBy = null,
     ): self {
-        $this->forParents = $parents;
-        $this->forParentKey = $parentKey;
-        $this->forCasts = $casts;
-        $this->forPartitionBy = $partitionBy;
+        $counter = new self;
+        $counter->forParents = $parents;
+        $counter->forParentKey = $parentKey;
+        $counter->forCasts = $casts;
+        $counter->forPartitionBy = $partitionBy;
 
-        return $this;
+        return $counter;
     }
 
     /**

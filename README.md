@@ -84,6 +84,10 @@ $conversations->batchCount('messages');
 
 ## Request (Input/Output) — prepare, cache, guard
 
+### API version migrations
+
+Use `version.migrate` on API routes to accept older request shapes and return responses in each client's selected version. Configure the current version and ordered migrations in `config/cogent.php`. The same migrations can adapt webhook payloads. See [API version migrations](docs/api-versioning.md).
+
 ### Requested relations (`?include=`)
 
 `#[Includable]` declares relations that load only when the request names them:

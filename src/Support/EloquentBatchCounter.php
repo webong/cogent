@@ -6,13 +6,40 @@ namespace Webong\Cogent\Support;
 
 use Closure;
 use DateTimeInterface;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 
 final class EloquentBatchCounter
 {
+    /**
+     * Alias of the one-row parent table that constraints receive in parent-row mode.
+     */
+    public const PARENT_ALIAS = 'batch_parents';
+
+    private const PARENT_ROW_BATCH_SIZE = 500;
+
+    /**
+     * Casts accepted for parent-row columns, mapped to SQL types.
+     */
+    private const PARENT_ROW_CASTS = [
+        'bigint' => 'bigint',
+        'bool' => 'boolean',
+        'boolean' => 'boolean',
+        'int' => 'integer',
+        'integer' => 'integer',
+        'string' => 'text',
+        'text' => 'text',
+        'timestamp' => 'timestamp',
+        'timestamptz' => 'timestamptz',
+        'ulid' => 'char(26)',
+        'uuid' => 'uuid',
+        'varchar' => 'varchar',
+    ];
+
     /**
      * @var list<array-key>|null
      */
@@ -69,8 +96,10 @@ final class EloquentBatchCounter
      * @param  list<int|string>  $parentIds
      * @param  (Closure(Builder<TModel>): (Builder<TModel>|void))|(Closure(Builder<TModel>, string, int|string, ?int): (Builder<TModel>|void))|null  $constraints
      * @param  array<string, string>  $casts
-     * @param  string|null  $parentTableAlias  Alias for the derived parent table when using joinLateral (issue #14).
-     * @param  Builder|null  $parentTableQuery  Query producing the derived parent table rows.
+     * @param  list<array<string, mixed>>|list<int|string>|null  $parents  Parent IDs, or one row per parent. With rows, constraints receive
+     *                                                                   `batch_parents` as the parent alias and can read every row column through it.
+     * @param  string|null  $parentTableAlias  Deprecated and ignored: parent rows always use the `batch_parents` alias.
+     * @param  Builder|null  $parentTableQuery  Deprecated and ignored: the parent table is built from `$parents`.
      */
     public function count(
         Builder $query,
@@ -106,6 +135,28 @@ final class EloquentBatchCounter
             $parentKey ??= $this->forParentKey;
             $casts = $this->forCasts;
             $partitionBy ??= $this->forPartitionBy;
+        }
+
+        if ($parentIds === [] && $parents !== null && $this->containsParentRows($parents)) {
+            $this->forParents = null;
+            $this->forParentKey = '';
+            $this->forCasts = [];
+            $this->forPartitionBy = null;
+
+            return $this->countParentRows(
+                $query,
+                $groupBy,
+                $parents,
+                $parentKey ?? $groupBy,
+                $casts,
+                $partitionBy,
+                $cap,
+                $scanLimit,
+                $constraints,
+                $cacheKey,
+                $ttl,
+                $cacheContext,
+            );
         }
 
         if ($parentIds === [] && $parents !== null) {
@@ -144,27 +195,6 @@ final class EloquentBatchCounter
                 $cacheKey,
                 $ttl,
                 $cacheContext,
-            );
-        }
-
-        // Derived parent table support: joinLateral against parent rows so
-        // constraints can reference per-parent columns (issue #14).
-        if ($parentTableAlias !== null && $parentTableQuery !== null && $parents !== null) {
-            return $this->countWithParentTable(
-                $query,
-                $groupBy,
-                $parents,
-                $parentKey,
-                $casts,
-                $partitionBy,
-                $cap,
-                $scanLimit,
-                $constraints,
-                $cacheKey,
-                $ttl,
-                $cacheContext,
-                $parentTableAlias,
-                $parentTableQuery,
             );
         }
 
@@ -214,14 +244,8 @@ final class EloquentBatchCounter
             return $query;
         }
 
-        $reflection = new \ReflectionFunction($constraints);
-        $paramCount = $reflection->getNumberOfParameters();
-
-        if ($paramCount >= 4) {
-            $constrained = $constraints($query, $qualifiedGroupBy, $partition, $scanLimit);
-        } else {
-            $constrained = $constraints($query);
-        }
+        // Closures ignore surplus arguments, so one call serves every arity.
+        $constrained = $constraints($query, $qualifiedGroupBy, $partition, $scanLimit);
 
         return $constrained instanceof Builder ? $constrained : $query;
     }
@@ -428,31 +452,35 @@ final class EloquentBatchCounter
     }
 
     /**
-     * Count related rows per parent using a derived parent table and a
-     * correlated bounded subquery, so constraints can reference per-parent
-     * columns through the parent table alias.
-     *
-     * @param  Builder  $query
-     * @param  list<array|int|string>  $parents
-     * @param  array<string, string>  $casts
-     * @param  string  $parentTableAlias
-     * @param  Builder  $parentTableQuery
+     * @param  list<array<mixed>|int|string>  $parents
      */
+    private function containsParentRows(array $parents): bool
+    {
+        foreach ($parents as $parent) {
+            return is_array($parent);
+        }
+
+        return false;
+    }
+
     /**
-     * Count related rows per parent using per-parent bounded subqueries with
-     * UNION ALL. The parent table alias is forwarded to constraints closures
-     * so they can reference per-parent columns in their own SQL construction.
+     * Count related rows per parent row, exposing each row's columns to the
+     * constraints closure through the `batch_parents` alias.
      *
-     * @param  Builder  $query
-     * @param  list<array|int|string>  $parents
+     * Every parent becomes one `UNION ALL` branch whose bounded subquery
+     * cross-joins a one-row derived table holding that parent's columns, so
+     * constraints can compare against per-parent values (read cursors,
+     * thresholds) without `LATERAL` support. Rows are grouped by partition
+     * and counted with one query per partition and chunk.
+     *
+     * @param  list<array<string, mixed>>  $parents
      * @param  array<string, string>  $casts
-     * @param  string  $parentTableAlias
      */
-    private function countWithParentTable(
+    private function countParentRows(
         Builder $query,
         string $groupBy,
         array $parents,
-        ?string $parentKey,
+        string $parentKey,
         array $casts,
         ?Closure $partitionBy,
         ?int $cap,
@@ -461,70 +489,136 @@ final class EloquentBatchCounter
         ?string $cacheKey,
         int|DateTimeInterface|null $ttl,
         ?string $cacheContext,
-        string $parentTableAlias,
-        Builder $parentTableQuery,
     ): BatchCountResult {
-        $connection = $query->getModel()->getConnection();
-        $parentKeyColumn = $parentKey ?? $groupBy;
-
-        $batch = null;
+        $rowsByKey = [];
 
         foreach ($parents as $parent) {
-            $rawKey = is_array($parent) ? ($parent[$parentKeyColumn] ?? null) : $parent;
-            $cast = $casts[$parentKeyColumn] ?? null;
-            $key = $this->castParentKey($rawKey, $cast);
-            if ($key === null) {
-                continue;
+            if (! is_array($parent)) {
+                throw new InvalidArgumentException('Parent rows and parent IDs cannot be mixed.');
             }
 
-            $builder = $connection->query();
+            $key = $this->castParentKey($parent[$parentKey] ?? null, $casts[$parentKey] ?? null);
 
-            $boundedRows = (clone $query)
+            if ($key !== null) {
+                $rowsByKey[(string) $key] ??= [$key, $parent];
+            }
+        }
+
+        $partitions = [];
+
+        foreach ($rowsByKey as [$key, $row]) {
+            $partition = $partitionBy !== null ? $partitionBy($row) : '';
+            $partitions[$partition][] = [$key, $row];
+        }
+
+        $counts = new Collection;
+        $truncated = new Collection;
+
+        foreach ($partitions as $partition => $partitionRows) {
+            foreach (array_chunk($partitionRows, self::PARENT_ROW_BATCH_SIZE) as $chunk) {
+                $batch = $this->parentRowBatch($query, $groupBy, $chunk, $casts, $partition, $scanLimit, $constraints);
+
+                $rows = $cacheKey !== null && $ttl !== null
+                    ? Cache::remember(
+                        'cogent:batch-aggregate:'.$cacheKey.':'.hash('sha256', serialize([
+                            'sql' => $batch->toSql(),
+                            'bindings' => $batch->getBindings(),
+                            'cap' => $cap,
+                            'context' => $cacheContext,
+                        ])),
+                        $ttl,
+                        static fn (): array => $batch->get()->map(static fn (object $row): array => (array) $row)->all(),
+                    )
+                    : $batch->get()->map(static fn (object $row): array => (array) $row)->all();
+
+                foreach ($rows as $row) {
+                    $key = (string) $row['batch_parent_id'];
+                    $aggregate = (int) $row['aggregate'];
+                    $counts[$key] = $cap !== null ? min($aggregate, $cap) : $aggregate;
+                    $truncated[$key] = $cap !== null && $aggregate > $cap;
+                }
+            }
+        }
+
+        return new BatchCountResult($counts, $truncated);
+    }
+
+    /**
+     * @param  list<array{0: int|string, 1: array<string, mixed>}>  $chunk
+     * @param  array<string, string>  $casts
+     */
+    private function parentRowBatch(
+        Builder $query,
+        string $groupBy,
+        array $chunk,
+        array $casts,
+        int|string $partition,
+        ?int $scanLimit,
+        ?Closure $constraints,
+    ): QueryBuilder {
+        $connection = $query->getModel()->getConnection();
+        $batch = null;
+
+        foreach ($chunk as [$key, $row]) {
+            $matches = (clone $query)
                 ->reorder()
+                ->crossJoinSub($this->parentRowQuery($connection, $row, $casts), self::PARENT_ALIAS)
                 ->where($groupBy, $key)
-                ->selectRaw('1')
-                ->limit($scanLimit ?? ($cap ?? PHP_INT_MAX));
+                ->selectRaw('1');
 
-            // Apply constraints with the parent table alias so closures can
-            // reference per-parent columns (e.g. $alias.last_viewed_message_id).
-            if ($constraints !== null) {
-                $boundedRows = $this->applyConstraints(
-                    $boundedRows,
-                    $constraints,
-                    qualifiedGroupBy: $parentTableAlias,
-                    partition: '',
-                    scanLimit: $scanLimit,
-                );
+            $matches = $this->applyConstraints($matches, $constraints, self::PARENT_ALIAS, $partition, $scanLimit);
+
+            if ($scanLimit !== null) {
+                $matches->limit($scanLimit);
             }
 
-            $count = $builder
-                ->fromSub($boundedRows->toBase(), 'capped_rows')
+            $count = $connection->query()
+                ->fromSub($matches->toBase(), 'capped_rows')
                 ->selectRaw('CAST(? AS TEXT) as batch_parent_id, COUNT(*) as aggregate', [(string) $key]);
 
             $batch = $batch === null ? $count : $batch->unionAll($count);
         }
 
-        if ($batch === null) {
-            return BatchCountResult::empty();
-        }
-
-        $rows = $batch->get();
-
-        /** @var Collection<int|string, int> $counts */
-        $counts = new Collection;
-        /** @var Collection<int|string, bool> $truncated */
-        $truncated = new Collection;
-
-        foreach ($rows as $row) {
-            $attributes = (array) $row;
-            $key = (string) ($attributes['batch_parent_id'] ?? null);
-            $aggregate = (int) ($attributes['aggregate'] ?? 0);
-            $counts[$key] = $cap !== null ? min($aggregate, $cap) : $aggregate;
-            $truncated[$key] = $cap !== null && $aggregate > $cap;
-        }
-
-        return new BatchCountResult($counts, $truncated);
+        return $batch;
     }
+
+    /**
+     * Build a one-row query selecting a parent row's columns, typed by `$casts`.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<string, string>  $casts
+     */
+    private function parentRowQuery(ConnectionInterface $connection, array $row, array $casts): QueryBuilder
+    {
+        $query = $connection->query();
+        $grammar = $query->getGrammar();
+        $columns = [];
+
+        foreach ($casts as $column => $cast) {
+            if (! array_key_exists($column, $row)) {
+                throw new InvalidArgumentException("Cast provided for unknown parent column: {$column}");
+            }
+        }
+
+        foreach ($row as $column => $value) {
+            if (! is_string($column) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column) !== 1) {
+                throw new InvalidArgumentException('Invalid parent row column: '.$column);
+            }
+
+            $placeholder = '?';
+
+            if (isset($casts[$column])) {
+                $sqlType = self::PARENT_ROW_CASTS[mb_strtolower(mb_trim($casts[$column]))]
+                    ?? throw new InvalidArgumentException("Invalid SQL cast for parent column {$column}: {$casts[$column]}");
+                $placeholder = "CAST(? AS {$sqlType})";
+            }
+
+            $columns[] = $placeholder.' as '.$grammar->wrap($column);
+        }
+
+        return $query->selectRaw(implode(', ', $columns), array_values($row));
+    }
+
 
     /**
      * Cast a parent key value according to a cast type.

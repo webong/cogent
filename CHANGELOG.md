@@ -23,6 +23,8 @@
 - `CogentServiceProvider` binds a scoped `SurfaceCache` for cache invalidation (#24)
 
 ### Fixed
+- Parent-row counting (`EloquentBatchCounter::for($rows)` / `count(parents: $rows)` and `batchAggregateCount(parents: $rows)`) now cross-joins each parent's row as `batch_parents`, so constraints can read every row column, typed by `$casts`. Previously the alias was never in the query. `parentTableAlias` / `parentTableQuery` are deprecated and ignored (#29)
+- Constraints closures always receive `(Builder, parentAlias, partition, scanLimit)`; closures with fewer parameters ignore the extras (#29)
 - `batchAggregateCount()` passes `cap + 1` (not `cap`) as `scanLimit` to constraints closures, matching `fetchCappedCounts()` so truncation is correctly detected when a constraint applies `limit($scanLimit)` (#13)
 
 ## [v0.10.0] — 2026-11-30

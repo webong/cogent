@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Webong\Cogent\Cache\CacheKeyBuilder;
+use Webong\Cogent\Cache\CogentCacheInvalidator;
 use Webong\Cogent\Cache\SurfaceCache;
 use Webong\Cogent\Resources\OutputCache;
 use Webong\Cogent\Resources\ResourcePlan;
@@ -234,4 +235,95 @@ it('keeps array models working as before', function (): void {
     );
 
     expect($first)->toBe(['title' => $post->title]);
+});
+
+it('forgets entries by a caller-defined surface tag through the invalidator (#30)', function (): void {
+    $cache = app(OutputCache::class);
+    $builds = 0;
+    $remember = function (array $models, array $vary) use ($cache, &$builds): void {
+        $cache->remember(
+            resource: TestLazyResource::class,
+            models: $models,
+            vary: $vary,
+            ttl: 60,
+            build: function () use (&$builds): array {
+                $builds++;
+
+                return ['build' => $builds];
+            },
+            tags: ['cogent:surface:list'],
+        );
+    };
+
+    $post = Post::query()->findOrFail(1);
+
+    $remember([$post], ['page' => 1]);
+    $remember([], ['page' => 'counts']);
+    $remember([$post], ['page' => 1]);
+    $remember([], ['page' => 'counts']);
+
+    expect($builds)->toBe(2);
+
+    app(CogentCacheInvalidator::class)->invalidateTags(['cogent:surface:list']);
+
+    $remember([$post], ['page' => 1]);
+    $remember([], ['page' => 'counts']);
+
+    expect($builds)->toBe(4);
+});
+
+it('keeps model tags alongside caller-defined tags (#30)', function (): void {
+    $cache = app(OutputCache::class);
+    $builds = 0;
+    $post = Post::query()->findOrFail(1);
+    $remember = function () use ($cache, &$builds, $post): void {
+        $cache->remember(
+            resource: TestLazyResource::class,
+            models: [$post],
+            vary: [],
+            ttl: 60,
+            build: function () use (&$builds): array {
+                $builds++;
+
+                return ['build' => $builds];
+            },
+            tags: ['cogent:conversation:1'],
+        );
+    };
+
+    $remember();
+    $post->update(['title' => 'Renamed']);
+    $remember();
+
+    expect($builds)->toBe(2);
+});
+
+it('scopes caller-defined tags by tenant (#30)', function (): void {
+    $cache = app(OutputCache::class);
+    $builds = ['tenant-1' => 0, 'tenant-2' => 0];
+    $remember = function (string $tenant) use ($cache, &$builds): void {
+        $cache->remember(
+            resource: TestLazyResource::class,
+            models: [],
+            vary: [],
+            ttl: 60,
+            build: function () use (&$builds, $tenant): array {
+                $builds[$tenant]++;
+
+                return [];
+            },
+            tenantId: $tenant,
+            tags: ['cogent:surface:counts'],
+        );
+    };
+
+    $remember('tenant-1');
+    $remember('tenant-2');
+
+    app(CogentCacheInvalidator::class)->invalidateTags(['cogent:surface:counts'], 'tenant-1');
+
+    $remember('tenant-1');
+    $remember('tenant-2');
+
+    expect($builds)->toBe(['tenant-1' => 2, 'tenant-2' => 1]);
 });

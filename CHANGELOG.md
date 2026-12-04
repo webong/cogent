@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `OutputCache::remember()` accepts `array $tags = []`: caller-defined surface/domain tags are merged (tenant-scoped) into the entry's fallback index, so `CogentCacheInvalidator::invalidateTags()` with a surface or domain tag forgets matching output entries, including `models: []` entries (#30)
 - Cache lifecycle events dispatched from `SurfaceCache` (and forwarded through `OutputCache`): `CacheHit`, `CacheMiss`, `CacheStored`, `CacheSkipped`, `TagsInvalidated` (#27)
 - `SurfaceCache::remember()` and `rememberUsing()` accept a `shouldCache` closure, evaluated after the callback and before storing, so callers can skip caching output that depends on state computed during rendering (#21)
 - `OutputCache::remember()` accepts a `$shouldCache` closure and forwards it to `SurfaceCache` (#21)

@@ -48,9 +48,11 @@ final class OutputCache
      * @param  (Closure(): bool)|null  $shouldCache  Decided after the callback runs, so it may read state the callback set.
      * @param  string|null  $tenantId  Tenant ID to scope the cache key and tags by, for multi-tenant isolation.
      * @param  string|null  $surface  Surface name for cache event context.
+     * @param  array<int, string>  $tags  Caller-defined tags (surface, domain) added to the recorded model tags, so
+     *                                    invalidateTags() with any of them forgets the entry. Tenant-scoped like the rest.
      * @return array<mixed>
      */
-    public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): array
+    public function remember(string $resource, array|Closure $models, array $vary, int $ttl, Closure $build, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null, array $tags = []): array
     {
         $modelsAreLazy = $models instanceof Closure;
 
@@ -63,7 +65,7 @@ final class OutputCache
 
         $key = $this->keys->build('cogent', 'output', $resource, ['models' => $identities, 'vary' => $vary]);
 
-        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $modelsAreLazy, $build): array {
+        return $this->surface->rememberUsing($key, $ttl, function () use ($models, $modelsAreLazy, $build, $tags): array {
             $outer = $this->recording;
             $this->recording = ['tags' => [], 'watch' => []];
 
@@ -92,7 +94,7 @@ final class OutputCache
 
             }
 
-            return [$value, array_keys($recorded['tags'])];
+            return [$value, array_values(array_unique([...array_keys($recorded['tags']), ...$tags]))];
         }, $shouldCache, $tenantId, $surface)->value;
     }
 

@@ -6,7 +6,7 @@ namespace Webong\Cogent\Support;
 
 use Closure;
 use DateTimeInterface;
-use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
@@ -72,7 +72,7 @@ final class EloquentBatchCounter
      *
      * @param  list<array>|list<int|string>  $parents
      * @param  array<string, string>  $casts
-     * @return $this
+     * @return self A fresh counter, so concurrent for() chains never share state.
      */
     public function for(
         array $parents,
@@ -473,7 +473,7 @@ final class EloquentBatchCounter
      * thresholds) without `LATERAL` support. Rows are grouped by partition
      * and counted with one query per partition and chunk.
      *
-     * @param  list<array<string, mixed>>  $parents
+     * @param  list<array<array-key, mixed>|int|string>  $parents  Validated here: rows and IDs must not be mixed.
      * @param  array<string, string>  $casts
      */
     private function countParentRows(
@@ -511,7 +511,9 @@ final class EloquentBatchCounter
             $partitions[$partition][] = [$key, $row];
         }
 
+        /** @var Collection<int|string, int> $counts */
         $counts = new Collection;
+        /** @var Collection<int|string, bool> $truncated */
         $truncated = new Collection;
 
         foreach ($partitions as $partition => $partitionRows) {
@@ -544,7 +546,7 @@ final class EloquentBatchCounter
     }
 
     /**
-     * @param  list<array{0: int|string, 1: array<string, mixed>}>  $chunk
+     * @param  list<array{0: int|string, 1: array<array-key, mixed>}>  $chunk
      * @param  array<string, string>  $casts
      */
     private function parentRowBatch(
@@ -585,10 +587,10 @@ final class EloquentBatchCounter
     /**
      * Build a one-row query selecting a parent row's columns, typed by `$casts`.
      *
-     * @param  array<string, mixed>  $row
+     * @param  array<array-key, mixed>  $row  Keys are validated as SQL identifiers below.
      * @param  array<string, string>  $casts
      */
-    private function parentRowQuery(ConnectionInterface $connection, array $row, array $casts): QueryBuilder
+    private function parentRowQuery(Connection $connection, array $row, array $casts): QueryBuilder
     {
         $query = $connection->query();
         $grammar = $query->getGrammar();

@@ -38,7 +38,6 @@ final class SurfaceCache
      */
     public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
-        error_log("SURFACE CACHE remember: key={$key}, ttl={$ttl}, tenantId={$tenantId}, surface={$surface}");
         if ($ttl <= 0) {
             return new CacheResult($callback(), false);
         }
@@ -110,7 +109,6 @@ final class SurfaceCache
      */
     public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
-        error_log("SURFACE CACHE rememberUsing: key={$key}, ttl={$ttl}, tenantId={$tenantId}, surface={$surface}");
         if ($this->usesStoreTags()) {
             throw new LogicException('Tags known only after the value is built need a SurfaceCache that does not use store tags.');
         }

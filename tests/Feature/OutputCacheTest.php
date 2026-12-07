@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
 use Webong\Cogent\Cache\CacheKeyBuilder;
 use Webong\Cogent\Cache\CogentCacheInvalidator;
 use Webong\Cogent\Cache\SurfaceCache;
@@ -326,4 +327,26 @@ it('scopes caller-defined tags by tenant (#30)', function (): void {
     $remember('tenant-2');
 
     expect($builds)->toBe(['tenant-1' => 2, 'tenant-2' => 1]);
+});
+
+it('stores entries in the cache store named by cogent.store', function (): void {
+    config([
+        'cache.stores.cogent_isolated' => ['driver' => 'array'],
+        'cogent.store' => 'cogent_isolated',
+    ]);
+    app()->forgetScopedInstances();
+
+    $cache = app(OutputCache::class);
+    $build = static fn (): array => ['value' => 'built'];
+
+    $cache->remember(RememberedPostResource::class, [], ['probe' => true], 60, $build);
+
+    $isolatedStore = Cache::store('cogent_isolated')->getStore();
+    $defaultStore = Cache::store()->getStore();
+
+    expect($isolatedStore)->toBeInstanceOf(ArrayStore::class)
+        ->and((fn (): array => $this->storage)->call($isolatedStore))->not->toBeEmpty()
+        ->and((fn (): array => $this->storage)->call($defaultStore))->toBeEmpty()
+        ->and($cache->remember(RememberedPostResource::class, [], ['probe' => true], 60, static fn (): array => ['value' => 'rebuilt']))
+        ->toBe(['value' => 'built']);
 });

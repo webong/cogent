@@ -66,8 +66,8 @@ class CogentServiceProvider extends ServiceProvider
         $this->app->scoped(
             OutputCache::class,
             static fn (Container $app): OutputCache => new OutputCache(
-                $app->make(CacheRepository::class),
-                new SurfaceCache($app->make(CacheRepository::class), indexPrefix: 'cogent:output:index:', useStoreTags: false),
+                self::cacheRepository($app),
+                new SurfaceCache(self::cacheRepository($app), indexPrefix: 'cogent:output:index:', useStoreTags: false),
                 new CacheKeyBuilder,
             ),
         );
@@ -85,17 +85,21 @@ class CogentServiceProvider extends ServiceProvider
         $this->app->scoped(
             SurfaceCache::class,
             static fn (Container $app): SurfaceCache => new SurfaceCache(
-                $app->make(CacheRepository::class),
+                self::cacheRepository($app),
                 indexPrefix: 'cogent:output:index:',
                 useStoreTags: false,
             ),
         );
 
         $this->app->when(RememberResponseMiddleware::class)
+            ->needs(CacheRepository::class)
+            ->give(static fn (Container $app): CacheRepository => self::cacheRepository($app));
+
+        $this->app->when(RememberResponseMiddleware::class)
             ->needs(SurfaceCache::class)
             ->give(function () {
                 return new SurfaceCache(
-                    app(CacheRepository::class),
+                    self::cacheRepository(app()),
                     indexPrefix: 'cogent:controller:index:',
                     useStoreTags: false,
                 );
@@ -104,11 +108,24 @@ class CogentServiceProvider extends ServiceProvider
         $this->app->scoped(
             CogentCacheInvalidator::class,
             static fn (Container $app): CogentCacheInvalidator => new CogentCacheInvalidator(
-                $app->make(CacheRepository::class),
+                self::cacheRepository($app),
                 $app->make(CogentCacheNameBuilder::class),
                 $app->make(SurfaceCache::class),
             ),
         );
+    }
+
+    /**
+     * Resolve the cache repository Cogent stores entries in: `cogent.store`, or the default store.
+     *
+     * Applications can point this at a store of their own, for example one that
+     * namespaces keys per tenant, without Cogent knowing about tenancy.
+     */
+    public static function cacheRepository(Container $app): CacheRepository
+    {
+        $store = $app->make('config')->get('cogent.store');
+
+        return $app->make('cache')->store(is_string($store) && $store !== '' ? $store : null);
     }
 
     /**
@@ -178,7 +195,7 @@ class CogentServiceProvider extends ServiceProvider
              * @return static
              */
             Response::macro('remember', function (string $resource, array $models, array $vary = [], int $ttl = 60): self {
-                $cache = app(CacheRepository::class);
+                $cache = CogentServiceProvider::cacheRepository(app());
                 $keys = app(CacheKeyBuilder::class);
 
                 $identities = implode(',', array_map(

@@ -3,6 +3,19 @@
 ## Unreleased
 
 ### Added
+- `#[ForgetsCache]` and `#[WarmsCache]` event attributes, plus `Cogent::forgetOn()` / `Cogent::warmOn()` closures: forget cached output or re-render a route through the HTTP kernel when an event is dispatched, conditionally on the event payload (`when:` names an event method; closures may return `[]`/`null` to skip)
+- `#[RememberResponse(afterResponse: true)]` and the `after_response` surface config: store a miss after the response is sent, via `defer()`
+- `SurfaceCache::get()`, `put()` and `skipped()` for reading and storing separately; `remember()` is built on them
+- `#[RememberResponse]` replays the cached status code and headers on a hit
+
+### Fixed
+- `remember.response` threw `Method Route::action does not exist` on every routed request; it now reads the action with `getActionName()`
+- `#[RememberResponse]` no longer caches error (non-2xx), streamed or file responses
+- Saving or deleting a model now forgets `#[RememberResponse]` entries tagged with it; they lived in a separate index that `OutputCache::forget()` never reached
+- `CogentCacheInvalidator::invalidateTags()` and the preset `invalidate*()` methods now reach `#[RememberResponse]` entries, and the presets go through the tag index instead of store tags the entries were never written with
+
+### Changed
+- `CogentCacheInvalidator`'s constructor no longer takes the cache repository; it is resolved from the container as before
 - `OutputCache::remember()` accepts `array $tags = []`: caller-defined surface/domain tags are merged (tenant-scoped) into the entry's fallback index, so `CogentCacheInvalidator::invalidateTags()` with a surface or domain tag forgets matching output entries, including `models: []` entries (#30)
 - Cache lifecycle events dispatched from `SurfaceCache` (and forwarded through `OutputCache`): `CacheHit`, `CacheMiss`, `CacheStored`, `CacheSkipped`, `TagsInvalidated` (#27)
 - `SurfaceCache::remember()` and `rememberUsing()` accept a `shouldCache` closure, evaluated after the callback and before storing, so callers can skip caching output that depends on state computed during rendering (#21)

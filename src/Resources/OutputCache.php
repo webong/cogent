@@ -38,6 +38,7 @@ final class OutputCache
         private readonly Repository $cache,
         private readonly SurfaceCache $surface,
         private readonly CacheKeyBuilder $keys,
+        private readonly ?SurfaceCache $responses = null,
     ) {
     }
 
@@ -148,6 +149,9 @@ final class OutputCache
         }
 
         $this->surface->invalidateTags($tags);
+
+        // #[RememberResponse] tags its entries with the same model tags, in its own index.
+        $this->responses?->invalidateTags($tags);
     }
 
     private function tag(string $class, string $column, mixed $value): void

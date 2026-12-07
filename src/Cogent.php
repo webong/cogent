@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Webong\Cogent;
 
 use Closure;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Webong\Cogent\Broadcasting\BroadcastBatch;
+use Webong\Cogent\Cache\CacheEvents;
 use Webong\Cogent\Resources\BroadcastLimit;
 use Webong\Cogent\Resources\RenderGuard;
 
@@ -107,10 +109,47 @@ final class Cogent
         return BroadcastBatch::run($callback);
     }
 
+    /**
+     * Forget cached output when an event is dispatched. The closure inspects the
+     * event and returns the tags to forget; return null or [] to keep the cache.
+     *
+     *     Cogent::forgetOn(OrderUpdated::class, fn (OrderUpdated $event) =>
+     *         $event->order->wasChanged('status') ? ['cogent:orders:'.$event->order->id] : []);
+     *
+     * Use the same attribute-free API for any event, including ones you don't own.
+     *
+     * @param  class-string  $event  The event class; subclasses and implementations match too.
+     * @param  Closure(object): (string|list<string>|null)  $tags
+     * @param  (Closure(object): (string|int|null))|null  $tenant  Tenant ID the entries were scoped by.
+     */
+    public static function forgetOn(string $event, Closure $tags, ?Closure $tenant = null): void
+    {
+        CacheEvents::forgetOn($event, $tags, $tenant);
+    }
+
+    /**
+     * Re-render cached routes when an event is dispatched, so the next request is
+     * a hit. The closure inspects the event and returns the URLs or requests to
+     * warm; return null or [] to skip.
+     *
+     *     Cogent::warmOn(OrderShipped::class,
+     *         fn (OrderShipped $event) => route('orders.show', $event->order),
+     *         as: fn (OrderShipped $event) => $event->order->owner);
+     *
+     * @param  class-string  $event  The event class; subclasses and implementations match too.
+     * @param  Closure(object): (string|Request|list<string|Request>|null)  $requests
+     * @param  (Closure(object): (Authenticatable|null))|null  $as  User to render per-user entries as.
+     */
+    public static function warmOn(string $event, Closure $requests, ?Closure $as = null, bool $afterResponse = true): void
+    {
+        CacheEvents::warmOn($event, $requests, $as, $afterResponse);
+    }
+
     public static function flush(): void
     {
         self::$includeParameter = 'include';
         RenderGuard::flush();
         BroadcastLimit::flush();
+        CacheEvents::flush();
     }
 }

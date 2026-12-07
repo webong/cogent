@@ -59,6 +59,7 @@ final class RememberResponse
      * @param  bool  $shared  One entry for everyone instead of per authenticated user.
      * @param  Closure(Request): bool|null  $when  Only cache when this returns true. Null = always cache.
      * @param  int|Closure(Request): int|null  $ttl  TTL in seconds, or a closure receiving the request and returning a TTL. Null uses the configured surface TTL.
+     * @param  bool|null  $afterResponse  Store a miss after the response is sent (via defer()). Null uses the surface's `after_response` config, false by default.
      */
     public function __construct(
         public string $surface = 'list',
@@ -67,6 +68,7 @@ final class RememberResponse
         public bool $shared = false,
         public ?Closure $when = null,
         public int|Closure|null $ttl = null,
+        public ?bool $afterResponse = null,
     ) {
     }
 }

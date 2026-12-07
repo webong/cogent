@@ -8,10 +8,14 @@ use Closure;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Webong\Cogent\Attributes\RememberResponse;
 use Webong\Cogent\Cache\CogentCacheNameBuilder;
 use Webong\Cogent\Cache\SurfaceCache;
+
+use function Illuminate\Support\defer;
 
 /**
  * Reads #[RememberResponse] on controller methods and caches the response
@@ -26,6 +30,15 @@ use Webong\Cogent\Cache\SurfaceCache;
  */
 final class RememberResponseMiddleware
 {
+    /**
+     * Request attribute that makes the middleware render and overwrite the
+     * entry instead of reading it. Set by ResponseWarmer; request attributes
+     * are server-side only, so clients cannot set it.
+     */
+    public const REFRESH = 'cogent.refresh';
+
+    private const PAYLOAD_MARKER = '__cogent_response_v1';
+
     public function __construct(
         private readonly CacheRepository $cache,
         private readonly SurfaceCache $surface,
@@ -41,11 +54,9 @@ final class RememberResponseMiddleware
             return $next($request);
         }
 
-        /** @phpstan-ignore method.notFound */
-        $action = $route->action();
-        $controller = is_array($action) ? ($action['controller'] ?? null) : null;
+        $controller = $route->getActionName();
 
-        if (! is_string($controller) || ! str_contains($controller, '@')) {
+        if (! str_contains($controller, '@')) {
             return $next($request);
         }
 
@@ -177,24 +188,82 @@ final class RememberResponseMiddleware
             }
         }
 
-        // SurfaceCache::remember runs the callback only on a cache miss.
-        // Capture the response via reference so we can return it on a miss.
-        $response = null;
+        // A warming request (see ResponseWarmer) skips the read so it always
+        // renders fresh output and overwrites the entry.
+        $refresh = $request->attributes->getBoolean(self::REFRESH);
 
-        $result = $this->surface->remember($cacheKey, $tags, $ttl, function () use ($next, $request, &$response): string {
-            $response = $next($request);
+        if (! $refresh) {
+            $cached = $this->surface->get($cacheKey, $tags, surface: $config->surface);
 
-            return $response instanceof SymfonyResponse ? $response->getContent() : '';
-        });
-
-        $content = $result->value;
-
-        if ($result->hit) {
-            return new SymfonyResponse($content, 200, ['content-type' => 'application/json']);
+            if ($cached !== null) {
+                return $this->restore($cached->value);
+            }
         }
 
-        // Cache miss: the callback already ran $next() and captured $response.
+        $response = $next($request);
+
+        if (! $this->cacheable($response)) {
+            $this->surface->skipped($cacheKey, $tags, surface: $config->surface);
+
+            return $response;
+        }
+
+        $payload = [
+            self::PAYLOAD_MARKER => true,
+            'status' => $response->getStatusCode(),
+            'headers' => $this->storableHeaders($response),
+            'content' => (string) $response->getContent(),
+        ];
+
+        $store = fn () => $this->surface->put($cacheKey, $tags, $ttl, $payload, surface: $config->surface);
+
+        $afterResponse = $config->afterResponse ?? (bool) ($surfaceConfig['after_response'] ?? false);
+
+        if ($afterResponse && ! $refresh) {
+            defer($store);
+        } else {
+            $store();
+        }
+
         return $response;
+    }
+
+    /**
+     * Only successful, fully buffered responses are cached: errors must not be
+     * served to later requests, and streamed or file responses have no content.
+     */
+    private function cacheable(SymfonyResponse $response): bool
+    {
+        return $response->isSuccessful()
+            && ! $response instanceof StreamedResponse
+            && ! $response instanceof BinaryFileResponse
+            && $response->getContent() !== false;
+    }
+
+    /**
+     * Headers worth replaying on a hit. Cookies belong to the request that set
+     * them, and the date is regenerated for every response.
+     *
+     * @return array<string, list<string|null>>
+     */
+    private function storableHeaders(SymfonyResponse $response): array
+    {
+        $headers = $response->headers->all();
+
+        unset($headers['set-cookie'], $headers['date']);
+
+        return $headers;
+    }
+
+    private function restore(mixed $cached): SymfonyResponse
+    {
+        if (is_array($cached) && ($cached[self::PAYLOAD_MARKER] ?? false) === true) {
+            /** @var array{status: int, headers: array<string, list<string|null>>, content: string} $cached */
+            return new SymfonyResponse($cached['content'], $cached['status'], $cached['headers']);
+        }
+
+        // Entries stored before v0.15 hold only the body.
+        return new SymfonyResponse(is_string($cached) ? $cached : '', 200, ['content-type' => 'application/json']);
     }
 
     /**

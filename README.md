@@ -41,6 +41,35 @@ composer require webong/cogent
 
 The service provider is auto-discovered. Requires PHP 8.3+ and Laravel 12 or 13.
 
+### Install only the parts you use
+
+Cogent is one package, split into surfaces. `core` is everything except the optional add-ons. `api-versioning` adds [API version migrations](docs/api-versioning.md). With [`webong/composer-source-plugin`](https://github.com/webong/composer-source-plugin), Composer keeps the surfaces you select and removes the rest from `vendor/webong/cogent`:
+
+```json
+{
+    "require": {
+        "webong/cogent": "^0.16",
+        "webong/composer-source-plugin": "^0.5.1"
+    },
+    "config": {
+        "allow-plugins": {
+            "webong/composer-source-plugin": true
+        }
+    },
+    "extra": {
+        "source-plugin": {
+            "projections": {
+                "webong/cogent": {
+                    "surfaces": ["core", "api-versioning"]
+                }
+            }
+        }
+    }
+}
+```
+
+Always select `core`; add-ons are installed alongside it. Composer cannot use a plugin on the run that installs it, so run `composer update` twice the first time, then commit `composer-source.lock`. Without the plugin, the whole package is installed.
+
 ---
 
 ## Eloquent / Fluent — relations on collections already in memory

@@ -10,9 +10,11 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Webong\Cogent\Broadcasting\BroadcastBatch;
+use Webong\Cogent\Broadcasting\BroadcastRenderer;
 use Webong\Cogent\Cache\CacheEvents;
 use Webong\Cogent\Resources\BroadcastLimit;
 use Webong\Cogent\Resources\RenderGuard;
+use Webong\Cogent\Testing\BroadcastPayloads;
 
 /**
  * Application wide Cogent settings, meant for a service provider's boot().
@@ -110,6 +112,31 @@ final class Cogent
     }
 
     /**
+     * Hold model broadcasts until the request, command or queue job ends, and send
+     * each model event once with the model's latest state: updating an order three
+     * times in one request broadcasts it once. Every model is prepared in one pass.
+     */
+    public static function coalesceBroadcasts(bool $value = true): void
+    {
+        BroadcastBatch::coalesce($value);
+    }
+
+    /**
+     * Assert that a broadcast was dispatched and render its payload the way it is
+     * sent: queued events go through serialization first, the render guard is on,
+     * and the payload must fit the broadcast limit. Needs Event::fake().
+     *
+     *     Cogent::assertBroadcastPayload(PostUpdated::class, fn (array $payload) => $payload['post']['title'] === 'Hi');
+     *
+     * @param  class-string  $class  An event class, or a model class for model broadcasts.
+     * @param  (Closure(array<mixed>, object): bool)|null  $callback
+     */
+    public static function assertBroadcastPayload(string $class, ?Closure $callback = null): void
+    {
+        BroadcastPayloads::assert($class, $callback);
+    }
+
+    /**
      * Forget cached output when an event is dispatched. The closure inspects the
      * event and returns the tags to forget; return null or [] to keep the cache.
      *
@@ -151,5 +178,7 @@ final class Cogent
         RenderGuard::flush();
         BroadcastLimit::flush();
         CacheEvents::flush();
+        BroadcastBatch::reset();
+        BroadcastRenderer::flush();
     }
 }

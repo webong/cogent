@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Concerns;
 
+use Webong\Cogent\Broadcasting\BroadcastRenderer;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
@@ -20,13 +21,43 @@ use Webong\Cogent\Resources\ResourcePlan;
  * Broadcast an event's public properties the way Laravel does, but render
  * models and collections through their resources, so a client receives the
  * same shape over a websocket as over HTTP.
+ *
+ * Works with Laravel's SerializesModels. Swap it for SerializesPreparedModels
+ * to restore queued models with what their resources render, and add
+ * #[Snapshot] to render the payload at dispatch instead of in the worker.
+ * Payloads render as the user #[RenderAs] names, a guest by default.
  */
 trait BroadcastsResources
 {
     /**
+     * The payload rendered at dispatch, for #[Snapshot] events. Set by SerializesPreparedModels.
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $cogentSnapshot = null;
+
+    /**
      * @return array<string, mixed>
      */
     public function broadcastWith(): array
+    {
+        return $this->cogentSnapshot ?? $this->renderBroadcastPayload();
+    }
+
+    /**
+     * Render the payload now, as the user #[RenderAs] names.
+     *
+     * @return array<string, mixed>
+     */
+    public function renderBroadcastPayload(): array
+    {
+        return BroadcastRenderer::render($this, fn (): array => $this->renderBroadcastProperties());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function renderBroadcastProperties(): array
     {
         $payload = [];
 

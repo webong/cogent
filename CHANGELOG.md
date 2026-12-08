@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- `#[Snapshot]`: render a queued broadcast's payload at dispatch with `BroadcastsResources` + `SerializesPreparedModels`; the worker runs no query
+- `#[BroadcastFallback(only: [...])]` on an event or model: send a smaller payload (with `truncated: true`) instead of failing when it is over `Cogent::limitBroadcasts()`
+- `#[RenderAs(user: 'path')]`: choose the user a broadcast payload renders as; with `Cogent::guardResources()` on, reading the user in a broadcast without it throws `UserReadWhileBroadcastingException`
+- `Cogent::assertBroadcastPayload()`: render faked broadcasts the way they are sent (serialization round trip for queued events, render guard on, size checked)
+- `Cogent::coalesceBroadcasts()`: hold model broadcasts until the request, command or queue job ends and send each model event once with its latest state
 - `#[ForgetsCache]` and `#[WarmsCache]` event attributes, plus `Cogent::forgetOn()` / `Cogent::warmOn()` closures: forget cached output or re-render a route through the HTTP kernel when an event is dispatched, conditionally on the event payload (`when:` names an event method; closures may return `[]`/`null` to skip)
 - `#[RememberResponse(afterResponse: true)]` and the `after_response` surface config: store a miss after the response is sent, via `defer()`
 - `SurfaceCache::get()`, `put()` and `skipped()` for reading and storing separately; `remember()` is built on them
@@ -15,6 +20,9 @@
 - `CogentCacheInvalidator::invalidateTags()` and the preset `invalidate*()` methods now reach `#[RememberResponse]` entries, and the presets go through the tag index instead of store tags the entries were never written with
 
 ### Changed
+- **Broadcast payloads render as a guest with a blank request by default** (no query string, no user), instead of with the dispatching request. Resources reading `$request->user()` or `?include=` in broadcasts need `#[RenderAs]`
+- Broadcast size is measured in bytes; it was measured in characters, undercounting multibyte payloads
+- `SnapshotsBroadcasts` is deprecated: it is now `BroadcastsResources` + `SerializesPreparedModels` with `#[Snapshot]`
 - `CogentCacheInvalidator`'s constructor no longer takes the cache repository; it is resolved from the container as before
 - `OutputCache::remember()` accepts `array $tags = []`: caller-defined surface/domain tags are merged (tenant-scoped) into the entry's fallback index, so `CogentCacheInvalidator::invalidateTags()` with a surface or domain tag forgets matching output entries, including `models: []` entries (#30)
 - Cache lifecycle events dispatched from `SurfaceCache` (and forwarded through `OutputCache`): `CacheHit`, `CacheMiss`, `CacheStored`, `CacheSkipped`, `TagsInvalidated` (#27)

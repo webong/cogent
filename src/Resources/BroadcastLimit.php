@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Resources;
 
+use Illuminate\Support\Arr;
+use ReflectionClass;
+use Webong\Cogent\Attributes\BroadcastFallback;
 use Closure;
 use Webong\Cogent\Exceptions\BroadcastTooLargeException;
 
@@ -43,10 +46,21 @@ final class BroadcastLimit
             return $payload;
         }
 
-        $bytes = mb_strlen(json_encode($payload, JSON_THROW_ON_ERROR));
+        $bytes = self::size($payload);
 
         if ($bytes <= self::$bytes) {
             return $payload;
+        }
+
+        $fallback = self::fallbackFor($event);
+
+        if ($fallback !== null) {
+            $payload = self::shrink($payload, $fallback);
+            $bytes = self::size($payload);
+
+            if ($bytes <= self::$bytes) {
+                return $payload;
+            }
         }
 
         if (self::$handler !== null) {
@@ -56,6 +70,50 @@ final class BroadcastLimit
         }
 
         throw new BroadcastTooLargeException($event, $bytes, self::$bytes);
+    }
+
+    /**
+     * The limit set with Cogent::limitBroadcasts(), or null when payloads are not checked.
+     */
+    public static function bytes(): ?int
+    {
+        return self::$bytes;
+    }
+
+    /**
+     * @param  array<mixed>  $payload
+     */
+    public static function size(array $payload): int
+    {
+        return mb_strlen(json_encode($payload, JSON_THROW_ON_ERROR), '8bit');
+    }
+
+    private static function fallbackFor(object $event): ?BroadcastFallback
+    {
+        $attribute = (new ReflectionClass($event))->getAttributes(BroadcastFallback::class)[0] ?? null;
+
+        return $attribute?->newInstance();
+    }
+
+    /**
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function shrink(array $payload, BroadcastFallback $fallback): array
+    {
+        $kept = [];
+
+        foreach ($fallback->only as $path) {
+            if (Arr::has($payload, $path)) {
+                Arr::set($kept, $path, Arr::get($payload, $path));
+            }
+        }
+
+        if ($fallback->flag !== null) {
+            $kept[$fallback->flag] = true;
+        }
+
+        return $kept;
     }
 
     public static function flush(): void

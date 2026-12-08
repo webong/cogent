@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Cache;
 
-use Illuminate\Contracts\Cache\Repository;
-
 /**
  * Invalidates Cogent cache entries by domain, surface, or tag.
+ *
+ * Reaches both the output cache (OutputCache, #[Remember]) and the response
+ * cache (#[RememberResponse]), which keep separate tag indexes.
  *
  * Mirrors the CRM's InboxCacheInvalidator so both packages share the same
  * mental model for cache invalidation.
@@ -22,9 +23,9 @@ use Illuminate\Contracts\Cache\Repository;
 final class CogentCacheInvalidator
 {
     public function __construct(
-        private readonly Repository $cache,
         private readonly CogentCacheNameBuilder $keyBuilder,
         private readonly SurfaceCache $surface,
+        private readonly ?SurfaceCache $responses = null,
     ) {
     }
 
@@ -37,39 +38,36 @@ final class CogentCacheInvalidator
     public function invalidateTags(array $tags, ?string $tenantId = null): void
     {
         $this->surface->invalidateTags($tags, $tenantId);
+        $this->responses?->invalidateTags($tags, $tenantId);
     }
 
     public function invalidateUser(string|int $userId): void
     {
-        $this->cache->tags([$this->keyBuilder->getDomainTag('users', $userId)])->flush();
+        $this->invalidateTags([$this->keyBuilder->getDomainTag('users', $userId)]);
     }
 
     public function invalidatePost(string|int $postId): void
     {
-        $tags = [
+        $this->invalidateTags([
             $this->keyBuilder->getDomainTag('posts', $postId),
             $this->keyBuilder->getDomainSurfaceTag('posts', 'detail'),
             $this->keyBuilder->getSurfaceTag('list'),
             $this->keyBuilder->getSurfaceTag('counts'),
-        ];
-
-        $this->cache->tags($tags)->flush();
+        ]);
     }
 
     public function invalidateComment(string|int $commentId): void
     {
-        $tags = [
+        $this->invalidateTags([
             $this->keyBuilder->getDomainTag('comments', $commentId),
             $this->keyBuilder->getSurfaceTag('list'),
             $this->keyBuilder->getSurfaceTag('counts'),
-        ];
-
-        $this->cache->tags($tags)->flush();
+        ]);
     }
 
     public function invalidateSurface(string $surface): void
     {
-        $this->cache->tags([$this->keyBuilder->getSurfaceTag($surface)])->flush();
+        $this->invalidateTags([$this->keyBuilder->getSurfaceTag($surface)]);
     }
 
     public function invalidateDomain(string $domain): void
@@ -86,6 +84,6 @@ final class CogentCacheInvalidator
         $tags[] = $this->keyBuilder->getSurfaceTag('list');
         $tags[] = $this->keyBuilder->getSurfaceTag('counts');
 
-        $this->cache->tags($tags)->flush();
+        $this->invalidateTags($tags);
     }
 }

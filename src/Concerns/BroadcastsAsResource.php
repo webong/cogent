@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webong\Cogent\Concerns;
 
+use Webong\Cogent\Broadcasting\BroadcastRenderer;
 use Illuminate\Database\Eloquent\BroadcastableModelEventOccurred;
 use Illuminate\Database\Eloquent\BroadcastsEvents;
 use Illuminate\Database\Eloquent\Model;
@@ -33,7 +34,11 @@ trait BroadcastsAsResource
     {
         $resource = ResourcePlan::guessResource(static::class);
 
-        return $resource === null ? null : BroadcastLimit::check($this, ResourcePayload::from($resource::make($this)));
+        if ($resource === null) {
+            return null;
+        }
+
+        return BroadcastLimit::check($this, BroadcastRenderer::render($this, fn (): array => ResourcePayload::from($resource::make($this))));
     }
 
     /**

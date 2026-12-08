@@ -38,64 +38,104 @@ final class SurfaceCache
      */
     public function remember(string $key, array $tags, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
-        error_log("SURFACE CACHE remember: key={$key}, ttl={$ttl}, tenantId={$tenantId}, surface={$surface}");
         if ($ttl <= 0) {
             return new CacheResult($callback(), false);
         }
 
-        if ($tenantId !== null) {
-            $key = "tenant:{$tenantId}:{$key}";
-            $tags = array_map(fn (string $tag): string => "tenant:{$tenantId}:{$tag}", $tags);
+        $cached = $this->get($key, $tags, $tenantId, $surface);
+
+        if ($cached !== null) {
+            return $cached;
         }
-
-        $tags = array_values(array_unique($tags));
-        $cacheMissSentinel = new stdClass;
-
-        if ($this->usesStoreTags()) {
-            $taggedCache = $this->cache->tags($tags);
-            $cachedPayload = $taggedCache->get($key, $cacheMissSentinel);
-
-            if ($cachedPayload !== $cacheMissSentinel) {
-                event(new CacheHit($key, $tags, $surface, $tenantId));
-
-                return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
-            }
-
-            event(new CacheMiss($key, $tags, $surface, $tenantId));
-
-            $value = $callback();
-
-            if ($shouldCache === null || $shouldCache()) {
-                $taggedCache->put($key, $this->wrapCachedPayload($value), $ttl);
-                event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
-            } else {
-                event(new CacheSkipped($key, $tags, $surface, $tenantId));
-            }
-
-            return new CacheResult($value, false);
-        }
-
-        $cachedPayload = $this->cache->get($key, $cacheMissSentinel);
-
-        if ($cachedPayload !== $cacheMissSentinel) {
-            event(new CacheHit($key, $tags, $surface, $tenantId));
-
-            return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
-        }
-
-        event(new CacheMiss($key, $tags, $surface, $tenantId));
 
         $value = $callback();
 
         if ($shouldCache === null || $shouldCache()) {
-            $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
-            $this->registerFallbackIndexes($key, $tags, $ttl);
-            event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
+            $this->put($key, $tags, $ttl, $value, $tenantId, $surface);
         } else {
-            event(new CacheSkipped($key, $tags, $surface, $tenantId));
+            $this->skipped($key, $tags, $tenantId, $surface);
         }
 
         return new CacheResult($value, false);
+    }
+
+    /**
+     * Read an entry without building it: a hit returns the cached value, a miss
+     * returns null. Dispatches CacheHit or CacheMiss.
+     *
+     * Use with {@see put()} when the value is stored later than it is read, for
+     * example after the response has been sent.
+     *
+     * @param  array<int, string>  $tags  Needed on a store that uses store tags, where tags are part of the read.
+     */
+    public function get(string $key, array $tags = [], ?string $tenantId = null, ?string $surface = null): ?CacheResult
+    {
+        [$key, $tags] = $this->scope($key, $tags, $tenantId);
+        $cacheMissSentinel = new stdClass;
+
+        $cachedPayload = $this->usesStoreTags()
+            ? $this->cache->tags($tags)->get($key, $cacheMissSentinel)
+            : $this->cache->get($key, $cacheMissSentinel);
+
+        if ($cachedPayload === $cacheMissSentinel) {
+            event(new CacheMiss($key, $tags, $surface, $tenantId));
+
+            return null;
+        }
+
+        event(new CacheHit($key, $tags, $surface, $tenantId));
+
+        return new CacheResult($this->unwrapCachedPayload($cachedPayload), true);
+    }
+
+    /**
+     * Store a value under the key and tags, overwriting any existing entry.
+     * Dispatches CacheStored.
+     *
+     * @param  array<int, string>  $tags
+     */
+    public function put(string $key, array $tags, int $ttl, mixed $value, ?string $tenantId = null, ?string $surface = null): void
+    {
+        if ($ttl <= 0) {
+            return;
+        }
+
+        [$key, $tags] = $this->scope($key, $tags, $tenantId);
+
+        if ($this->usesStoreTags()) {
+            $this->cache->tags($tags)->put($key, $this->wrapCachedPayload($value), $ttl);
+        } else {
+            $this->cache->put($key, $this->wrapCachedPayload($value), $ttl);
+            $this->registerFallbackIndexes($key, $tags, $ttl);
+        }
+
+        event(new CacheStored($key, $tags, $ttl, $surface, $tenantId));
+    }
+
+    /**
+     * Record that a built value was deliberately not stored. Dispatches CacheSkipped.
+     *
+     * @param  array<int, string>  $tags
+     */
+    public function skipped(string $key, array $tags = [], ?string $tenantId = null, ?string $surface = null): void
+    {
+        [$key, $tags] = $this->scope($key, $tags, $tenantId);
+
+        event(new CacheSkipped($key, $tags, $surface, $tenantId));
+    }
+
+    /**
+     * @param  array<int, string>  $tags
+     * @return array{0: string, 1: list<string>}
+     */
+    private function scope(string $key, array $tags, ?string $tenantId): array
+    {
+        if ($tenantId !== null) {
+            $key = "tenant:{$tenantId}:{$key}";
+            $tags = array_map(static fn (string $tag): string => "tenant:{$tenantId}:{$tag}", $tags);
+        }
+
+        return [$key, array_values(array_unique($tags))];
     }
 
     /**
@@ -110,7 +150,6 @@ final class SurfaceCache
      */
     public function rememberUsing(string $key, int $ttl, Closure $callback, ?Closure $shouldCache = null, ?string $tenantId = null, ?string $surface = null): CacheResult
     {
-        error_log("SURFACE CACHE rememberUsing: key={$key}, ttl={$ttl}, tenantId={$tenantId}, surface={$surface}");
         if ($this->usesStoreTags()) {
             throw new LogicException('Tags known only after the value is built need a SurfaceCache that does not use store tags.');
         }

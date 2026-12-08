@@ -475,6 +475,26 @@ Cogent::batchBroadcasts(function () use ($posts): void {
 });
 ```
 
+Or hold every model broadcast until the request, command or queue job ends, sending each model event once with its latest state — three updates to one order broadcast once:
+
+```php
+// In a service provider's boot():
+Cogent::coalesceBroadcasts();
+```
+
+### Who a payload renders as
+
+A broadcast reaches everyone on the channel, so payloads render as a **guest** by default — never as whoever dispatched the event, and the same in a queue worker as in the request. Resources that read `$request->user()` (permission fields like `can_edit`) render as the user you name:
+
+```php
+use Webong\Cogent\Attributes\RenderAs;
+
+#[RenderAs(user: 'post.owner')]   // a path on the event; on a model, a path on the model
+final class PostUpdated implements ShouldBroadcast { /* ... */ }
+```
+
+With `Cogent::guardResources()` on, a resource that reads the user in a broadcast without `#[RenderAs]` throws, so the choice is always explicit. Use `#[RenderAs]` with no user to keep the guest on purpose. Only `$request->user()` is controlled; `auth()->user()` reads the guard directly.
+
 Check payloads against the driver limit (Pusher 10KB, Reverb ~10,000 bytes):
 
 ```php
@@ -485,9 +505,17 @@ Cogent::handleOversizedBroadcastsUsing(function (object $event, int $bytes, int 
 });
 ```
 
+Send a smaller payload instead, so the client refetches what it needs. `only` keeps dot paths from the full payload, and `truncated: true` is added:
+
+```php
+use Webong\Cogent\Attributes\BroadcastFallback;
+
+#[BroadcastFallback(only: ['post.id', 'reason'])]    // on an event; ['id'] on a model
+```
+
 ### Queued events and jobs
 
-Laravel's `SerializesModels` re-queries every restored model, losing counts and cached relations. Use `SerializesPreparedModels` instead — restored models load what their resource renders, and cacheable relations come from the cache:
+`BroadcastsResources` works with Laravel's own `SerializesModels`, which re-queries every restored model and loses counts and cached relations. Swap it for `SerializesPreparedModels` — restored models load what their resource renders, and cacheable relations come from the cache:
 
 ```php
 use Webong\Cogent\Concerns\SerializesPreparedModels;
@@ -503,6 +531,30 @@ final class PostUpdated implements ShouldBroadcast
     ) {}
 }
 ```
+
+Add `#[Snapshot]` to render the payload when the event is dispatched, in the request that already loaded its models. The models are kept whole, so the worker runs no query and the payload shows them as they were at dispatch. (`SnapshotsBroadcasts` is now a deprecated alias for this combination.)
+
+```php
+#[Snapshot]
+final class PostUpdated implements ShouldBroadcast
+{
+    use BroadcastsResources, SerializesPreparedModels;
+}
+```
+
+### Testing broadcasts
+
+`Event::fake()` never renders `broadcastWith()`. `Cogent::assertBroadcastPayload()` renders it the way it is sent — through serialization for queued events, with the render guard on, checked against the broadcast limit (10,000 bytes when none is set):
+
+```php
+Event::fake();
+
+$this->put("/posts/{$post->id}", ['title' => 'Hi']);
+
+Cogent::assertBroadcastPayload(PostUpdated::class, fn (array $payload) => $payload['post']['title'] === 'Hi');
+```
+
+For model broadcasts, fake only the broadcast so model events still run: `Event::fake([BroadcastableModelEventOccurred::class])`, then pass the model class.
 
 ### Broadcast documentation (AsyncAPI)
 

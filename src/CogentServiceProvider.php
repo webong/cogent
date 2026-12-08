@@ -18,9 +18,11 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Foundation\Http\Kernel as FoundationHttpKernel;
+use Webong\Cogent\Cache\CacheEventListener;
 use Webong\Cogent\Cache\CacheKeyBuilder;
 use Webong\Cogent\Cache\CogentCacheInvalidator;
 use Webong\Cogent\Cache\CogentCacheNameBuilder;
+use Webong\Cogent\Cache\ResponseWarmer;
 use Webong\Cogent\Cache\SurfaceCache;
 use Webong\Cogent\Console\PlansCommand;
 use Webong\Cogent\QueryBuilder\InterpretMacro;
@@ -38,6 +40,11 @@ use Webong\Cogent\Http\Migrate\VersionMiddleware;
 
 class CogentServiceProvider extends ServiceProvider
 {
+    /**
+     * Container key for the SurfaceCache behind #[RememberResponse].
+     */
+    public const RESPONSE_CACHE = 'cogent.response-cache';
+
     /**
      * Register services.
      */
@@ -71,9 +78,10 @@ class CogentServiceProvider extends ServiceProvider
         $this->app->scoped(
             OutputCache::class,
             static fn (Container $app): OutputCache => new OutputCache(
-                $app->make(CacheRepository::class),
-                new SurfaceCache($app->make(CacheRepository::class), indexPrefix: 'cogent:output:index:', useStoreTags: false),
+                self::cacheRepository($app),
+                new SurfaceCache(self::cacheRepository($app), indexPrefix: 'cogent:output:index:', useStoreTags: false),
                 new CacheKeyBuilder,
+                $app->make(self::RESPONSE_CACHE),
             ),
         );
 
@@ -99,30 +107,54 @@ class CogentServiceProvider extends ServiceProvider
         $this->app->scoped(
             SurfaceCache::class,
             static fn (Container $app): SurfaceCache => new SurfaceCache(
-                $app->make(CacheRepository::class),
+                self::cacheRepository($app),
                 indexPrefix: 'cogent:output:index:',
                 useStoreTags: false,
             ),
         );
 
         $this->app->when(RememberResponseMiddleware::class)
+            ->needs(CacheRepository::class)
+            ->give(static fn (Container $app): CacheRepository => self::cacheRepository($app));
+
+        // The response cache behind #[RememberResponse] keeps its own tag index.
+        $this->app->scoped(
+            self::RESPONSE_CACHE,
+            static fn (Container $app): SurfaceCache => new SurfaceCache(
+                self::cacheRepository($app),
+                indexPrefix: 'cogent:controller:index:',
+                useStoreTags: false,
+            ),
+        );
+
+        $this->app->when(RememberResponseMiddleware::class)
             ->needs(SurfaceCache::class)
-            ->give(function () {
-                return new SurfaceCache(
-                    app(CacheRepository::class),
-                    indexPrefix: 'cogent:controller:index:',
-                    useStoreTags: false,
-                );
-            });
+            ->give(static fn (Container $app): SurfaceCache => $app->make(self::RESPONSE_CACHE));
 
         $this->app->scoped(
             CogentCacheInvalidator::class,
             static fn (Container $app): CogentCacheInvalidator => new CogentCacheInvalidator(
-                $app->make(CacheRepository::class),
                 $app->make(CogentCacheNameBuilder::class),
                 $app->make(SurfaceCache::class),
+                $app->make(self::RESPONSE_CACHE),
             ),
         );
+
+        $this->app->singleton(CacheEventListener::class);
+        $this->app->scoped(ResponseWarmer::class);
+    }
+
+    /**
+     * Resolve the cache repository Cogent stores entries in: `cogent.store`, or the default store.
+     *
+     * Applications can point this at a store of their own, for example one that
+     * namespaces keys per tenant, without Cogent knowing about tenancy.
+     */
+    public static function cacheRepository(Container $app): CacheRepository
+    {
+        $store = $app->make('config')->get('cogent.store');
+
+        return $app->make('cache')->store(is_string($store) && $store !== '' ? $store : null);
     }
 
     /**
@@ -156,6 +188,12 @@ class CogentServiceProvider extends ServiceProvider
         }
 
         $events = $this->app->make(Dispatcher::class);
+
+        // Forget or warm cached output when an event declares #[ForgetsCache] /
+        // #[WarmsCache] or is registered through Cogent::forgetOn() / warmOn().
+        $events->listen('*', function (string $event, array $payload): void {
+            $this->app->make(CacheEventListener::class)->handle($event, $payload);
+        });
 
         $events->listen(QueryExecuted::class, static function (QueryExecuted $query): void {
             if (RenderGuard::enabled()) {
@@ -201,7 +239,7 @@ class CogentServiceProvider extends ServiceProvider
              * @return static
              */
             Response::macro('remember', function (string $resource, array $models, array $vary = [], int $ttl = 60): self {
-                $cache = app(CacheRepository::class);
+                $cache = CogentServiceProvider::cacheRepository(app());
                 $keys = app(CacheKeyBuilder::class);
 
                 $identities = implode(',', array_map(

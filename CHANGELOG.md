@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- Composer surfaces `broadcasting`, `query-builder`, `api-docs` and `phpstan`: with `webong/composer-source-plugin`, an app can leave each of them out of `core` (see the README)
+- Composer surfaces `broadcasting`, `query-builder` and `api-docs`: with `webong/composer-source-plugin`, an app can leave each of them out of `core` (see the README)
 - API version migrations (`version.migrate` middleware): older clients send and receive their pinned version's shape while controllers use the current one. Each migration's `up()` upgrades the request and `down()` downgrades the response or webhook data through a `Payload` with `rename()`, `split()`, `combine()` and `map()`. See `docs/api-versioning.md`
 - Composer surfaces `core` and `api-versioning`: with `webong/composer-source-plugin`, an app can install Cogent without the API version migrations (see the README)
 - `#[Snapshot]`: render a queued broadcast's payload at dispatch with `BroadcastsResources` + `SerializesPreparedModels`; the worker runs no query

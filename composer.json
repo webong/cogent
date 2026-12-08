@@ -99,8 +99,7 @@
                         "src/Attributes/Sortable.php",
                         "src/Documentation",
                         "src/Console",
-                        "src/Resources/PlanExporter.php",
-                        "src/PhpStan"
+                        "src/Resources/PlanExporter.php"
                     ]
                 },
                 "api-versioning": {
@@ -138,11 +137,6 @@
                         "src/Documentation",
                         "src/Console",
                         "src/Resources/PlanExporter.php"
-                    ]
-                },
-                "phpstan": {
-                    "include": [
-                        "src/PhpStan"
                     ]
                 }
             }

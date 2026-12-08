@@ -47,12 +47,11 @@ Cogent is one package, split into surfaces. With [`webong/composer-source-plugin
 
 | Surface | Adds |
 | --- | --- |
-| `core` | Relations on collections, resource preparation, output and response caching, cache events, the render guard |
+| `core` | Relations on collections, resource preparation, output and response caching, cache events, the render guard, the PHPStan extension for cached relation macros |
 | `api-versioning` | [API version migrations](docs/api-versioning.md) (`version.migrate`) |
 | `broadcasting` | `BroadcastsResources`, `BroadcastsAsResource`, `#[Snapshot]`, `#[BroadcastFallback]`, `#[RenderAs]`, broadcast limits, batching and `Cogent::assertBroadcastPayload()` |
 | `query-builder` | `interpret()` with `#[Filterable]` and `#[Sortable]`; needs `spatie/laravel-query-builder` |
 | `api-docs` | `cogent:plans`, OpenAPI and AsyncAPI export; includes `query-builder` |
-| `phpstan` | The PHPStan extension for cached relation macros |
 
 ```json
 {

@@ -77,7 +77,7 @@ Cogent is one package, split into surfaces. With [`webong/composer-source-plugin
 }
 ```
 
-Always select `core`; add-ons are installed alongside it. Using a feature from a surface you left out fails at that call, with a missing class or, for `interpret()`, an undefined method. Composer cannot use a plugin on the run that installs it, so run `composer update` twice the first time, then commit `composer-source.lock`. Without the plugin, the whole package is installed.
+Always select `core`; add-ons are installed alongside it. Using a feature from a surface you left out fails at that call, with a missing class or, for `interpret()`, an undefined method. Composer cannot use a plugin on the run that installs it, so run `composer update` twice the first time, then commit `composer-source.lock`. Without the plugin, or without a `webong/cogent` entry under `projections`, the whole package is installed. An empty `surfaces` list is an error (`must select at least one surface`), not a full install.
 
 ---
 

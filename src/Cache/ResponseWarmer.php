@@ -70,8 +70,8 @@ final class ResponseWarmer
                 $request = is_string($request) ? Request::create($request) : $request;
                 $request->attributes->set(RememberResponseMiddleware::REFRESH, true);
 
-                if ($as !== null) {
-                    $guard?->setUser($as);
+                if ($guard !== null) {
+                    $guard->setUser($as);
                 }
 
                 $kernel->handle($request);

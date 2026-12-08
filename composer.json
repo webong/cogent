@@ -31,10 +31,12 @@
         "laravel/pint": "^1.24",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^3.0|^4.0",
-        "spatie/laravel-query-builder": "^7.3"
+        "spatie/laravel-query-builder": "^7.3",
+        "webong/composer-source-plugin": "^0.5.1"
     },
     "suggest": {
-        "dedoc/scramble": "Infer resource response and broadcast payload schemas for OpenAPI and AsyncAPI exports."
+        "dedoc/scramble": "Infer resource response and broadcast payload schemas for OpenAPI and AsyncAPI exports.",
+        "webong/composer-source-plugin": "Install only the Cogent surfaces you use: core, plus add-ons such as api-versioning."
     },
     "autoload": {
         "psr-4": {
@@ -57,7 +59,8 @@
     "config": {
         "sort-packages": true,
         "allow-plugins": {
-            "pestphp/pest-plugin": true
+            "pestphp/pest-plugin": true,
+            "webong/composer-source-plugin": true
         }
     },
     "extra": {
@@ -65,6 +68,29 @@
             "providers": [
                 "Webong\\Cogent\\CogentServiceProvider"
             ]
+        },
+        "source-plugin": {
+            "surfaces": {
+                "core": {
+                    "include": [
+                        "README.md",
+                        "CHANGELOG.md",
+                        "config",
+                        "src",
+                        "docs/index.md",
+                        "docs/caching.md"
+                    ],
+                    "exclude": [
+                        "src/Http/Migrate"
+                    ]
+                },
+                "api-versioning": {
+                    "include": [
+                        "src/Http/Migrate",
+                        "docs/api-versioning.md"
+                    ]
+                }
+            }
         }
     },
     "minimum-stability": "stable",

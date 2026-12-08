@@ -5,6 +5,18 @@ declare(strict_types=1);
 return [
 
     /*
+    | API contract versions. Add version.migrate to API routes to opt in.
+    | List older versions in oldest-to-newest order. Each version's migrations
+    | describe the change from the following version back to that version.
+    */
+    'api_versions' => [
+        'current' => null,
+        'versions' => [],
+        'header' => 'X-API-Version',
+        'resolver' => null,
+    ],
+
+    /*
     |--------------------------------------------------------------------------
     | Cache Store
     |--------------------------------------------------------------------------

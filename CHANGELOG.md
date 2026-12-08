@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- API version migrations (`version.migrate` middleware): older clients send and receive their pinned version's shape while controllers use the current one. Each migration's `up()` upgrades the request and `down()` downgrades the response or webhook data through a `Payload` with `rename()`, `split()`, `combine()` and `map()`. See `docs/api-versioning.md`
 - `#[Snapshot]`: render a queued broadcast's payload at dispatch with `BroadcastsResources` + `SerializesPreparedModels`; the worker runs no query
 - `#[BroadcastFallback(only: [...])]` on an event or model: send a smaller payload (with `truncated: true`) instead of failing when it is over `Cogent::limitBroadcasts()`
 - `#[RenderAs(user: 'path')]`: choose the user a broadcast payload renders as; with `Cogent::guardResources()` on, reading the user in a broadcast without it throws `UserReadWhileBroadcastingException`

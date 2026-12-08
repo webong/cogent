@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace Webong\Cogent;
 
 use Closure;
+use Illuminate\Auth\Middleware\Authorize;
 use Illuminate\Container\Container as ContainerInstance;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Foundation\Http\Kernel as FoundationHttpKernel;
 use Webong\Cogent\Cache\CacheEventListener;
 use Webong\Cogent\Cache\CacheKeyBuilder;
 use Webong\Cogent\Cache\CogentCacheInvalidator;
@@ -32,6 +35,8 @@ use Webong\Cogent\Support\CachedRelationMacro;
 use Webong\Cogent\Support\CachedRelationRegistry;
 use Webong\Cogent\Support\EloquentBatchCounter;
 use Webong\Cogent\Http\Middleware\RememberResponseMiddleware;
+use Webong\Cogent\Http\Migrate\VersionMigrator;
+use Webong\Cogent\Http\Migrate\VersionMiddleware;
 
 class CogentServiceProvider extends ServiceProvider
 {
@@ -83,6 +88,15 @@ class CogentServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(
             __DIR__.'/../config/cogent.php',
             'cogent',
+        );
+
+        $this->app->scoped(
+            VersionMigrator::class,
+            static fn (Container $app): VersionMigrator => new VersionMigrator(
+                (string) config('cogent.api_versions.current', ''),
+                config('cogent.api_versions.versions', []),
+                $app,
+            ),
         );
 
         $this->app->scoped(
@@ -155,6 +169,15 @@ class CogentServiceProvider extends ServiceProvider
             'remember.response',
             RememberResponseMiddleware::class,
         );
+
+        $this->app['router']->aliasMiddleware('version.migrate', VersionMiddleware::class);
+
+        $this->callAfterResolving(HttpKernel::class, static function (HttpKernel $kernel): void {
+            if ($kernel instanceof FoundationHttpKernel) {
+                $kernel->addToMiddlewarePriorityAfter(Authorize::class, VersionMiddleware::class);
+                $kernel->addToMiddlewarePriorityAfter(VersionMiddleware::class, RememberResponseMiddleware::class);
+            }
+        });
 
         if ($this->app->runningInConsole()) {
             $this->publishes([

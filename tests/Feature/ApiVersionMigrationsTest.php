@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
@@ -122,6 +123,8 @@ it('accepts a custom version resolver', function (): void {
 });
 
 it('runs API migration before response caching even when route middleware is declared in reverse order', function (): void {
+    app(HttpKernel::class);
+
     $router = app('router');
     $route = $router->get('/versioned-with-cache', fn () => 'ok')
         ->middleware(['remember.response', 'version.migrate']);

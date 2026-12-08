@@ -172,12 +172,12 @@ class CogentServiceProvider extends ServiceProvider
 
         $this->app['router']->aliasMiddleware('version.migrate', VersionMiddleware::class);
 
-        $kernel = $this->app->make(HttpKernel::class);
-
-        if ($kernel instanceof FoundationHttpKernel) {
-            $kernel->addToMiddlewarePriorityAfter(Authorize::class, VersionMiddleware::class);
-            $kernel->addToMiddlewarePriorityAfter(VersionMiddleware::class, RememberResponseMiddleware::class);
-        }
+        $this->callAfterResolving(HttpKernel::class, static function (HttpKernel $kernel): void {
+            if ($kernel instanceof FoundationHttpKernel) {
+                $kernel->addToMiddlewarePriorityAfter(Authorize::class, VersionMiddleware::class);
+                $kernel->addToMiddlewarePriorityAfter(VersionMiddleware::class, RememberResponseMiddleware::class);
+            }
+        });
 
         if ($this->app->runningInConsole()) {
             $this->publishes([

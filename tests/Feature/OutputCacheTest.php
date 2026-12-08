@@ -69,6 +69,17 @@ it('forgets the entry when a rendered model is saved', function (): void {
     expect(renderAgain()['data'][0]['title'])->toBe('Edited');
 });
 
+it('keeps the entry when a rendered model is saved without changes', function (): void {
+    $first = renderAgain();
+
+    $post = Post::query()->findOrFail(1);
+    $post->update(['title' => $post->title]);
+
+    expect($post->wasChanged())->toBeFalse()
+        ->and(renderAgain()['queries'])->toBe(0)
+        ->and($first['queries'])->toBeGreaterThan(0);
+});
+
 it('forgets the entry when a related model it rendered is saved', function (): void {
     renderAgain();
 

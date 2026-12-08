@@ -181,8 +181,15 @@ class CogentServiceProvider extends ServiceProvider
         $events->listen(
             ['eloquent.saved: *', 'eloquent.deleted: *'],
             static function (string $event, array $payload): void {
-                if (($payload[0] ?? null) instanceof Model) {
-                    ContainerInstance::getInstance()->make(OutputCache::class)->forget($payload[0]);
+                $model = $payload[0] ?? null;
+
+                // A save that changed nothing (an update with identical values) leaves every rendering valid.
+                if ($model instanceof Model && str_starts_with($event, 'eloquent.saved: ') && ! $model->wasRecentlyCreated && ! $model->wasChanged()) {
+                    return;
+                }
+
+                if ($model instanceof Model) {
+                    ContainerInstance::getInstance()->make(OutputCache::class)->forget($model);
                 }
             },
         );

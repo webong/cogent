@@ -14,6 +14,7 @@
 - `#[RememberResponse]` replays the cached status code and headers on a hit
 
 ### Fixed
+- A save that changes nothing (an update with identical values) no longer forgets output cache entries that rendered the model; only real changes, creates and deletes do
 - `remember.response` threw `Method Route::action does not exist` on every routed request; it now reads the action with `getActionName()`
 - `#[RememberResponse]` no longer caches error (non-2xx), streamed or file responses
 - Saving or deleting a model now forgets `#[RememberResponse]` entries tagged with it; they lived in a separate index that `OutputCache::forget()` never reached

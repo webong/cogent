@@ -176,9 +176,19 @@ final class Cogent
     {
         self::$includeParameter = 'include';
         RenderGuard::flush();
-        BroadcastLimit::flush();
         CacheEvents::flush();
-        BroadcastBatch::reset();
-        BroadcastRenderer::flush();
+
+        // Broadcasting is an optional surface. A class that was never loaded holds no state to reset.
+        if (class_exists(BroadcastLimit::class, false)) {
+            BroadcastLimit::flush();
+        }
+
+        if (class_exists(BroadcastBatch::class, false)) {
+            BroadcastBatch::reset();
+        }
+
+        if (class_exists(BroadcastRenderer::class, false)) {
+            BroadcastRenderer::flush();
+        }
     }
 }

@@ -24,6 +24,7 @@
 - `CogentServiceProvider` binds a scoped `SurfaceCache` for cache invalidation (#24)
 
 ### Fixed
+- A save that changes nothing (an update with identical values) no longer forgets output cache entries that rendered the model; only real changes, creates and deletes do
 - The `cogent.store` setting is honoured: `OutputCache`, `SurfaceCache`, `CogentCacheInvalidator`, `RememberResponseMiddleware` and the `remember` response macro use that cache store (default store when unset). `CogentServiceProvider::cacheRepository()` resolves it, so an application can point Cogent at a store of its own, such as one that namespaces keys per tenant
 - Parent-row counting (`EloquentBatchCounter::for($rows)` / `count(parents: $rows)` and `batchAggregateCount(parents: $rows)`) now cross-joins each parent's row as `batch_parents`, so constraints can read every row column, typed by `$casts`. Previously the alias was never in the query. `parentTableAlias` / `parentTableQuery` are deprecated and ignored (#29)
 - Constraints closures always receive `(Builder, parentAlias, partition, scanLimit)`; closures with fewer parameters ignore the extras (#29)

@@ -56,7 +56,7 @@ Cogent is one package, split into surfaces. With [`webong/composer-source-plugin
 ```json
 {
     "require": {
-        "webong/cogent": "^0.16",
+        "webong/cogent": "^0.17",
         "webong/composer-source-plugin": "^0.5.1"
     },
     "config": {

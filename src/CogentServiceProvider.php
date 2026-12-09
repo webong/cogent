@@ -163,7 +163,11 @@ class CogentServiceProvider extends ServiceProvider
     public function boot(): void
     {
         CachedRelationMacro::register();
-        InterpretMacro::register();
+
+        // Optional surfaces can be left out of a projected install; see the README.
+        if (class_exists(InterpretMacro::class)) {
+            InterpretMacro::register();
+        }
 
         $this->app['router']->aliasMiddleware(
             'remember.response',
@@ -184,7 +188,9 @@ class CogentServiceProvider extends ServiceProvider
                 __DIR__.'/../config/cogent.php' => config_path('cogent.php'),
             ], 'cogent-config');
 
-            $this->commands([PlansCommand::class]);
+            if (class_exists(PlansCommand::class)) {
+                $this->commands([PlansCommand::class]);
+            }
         }
 
         $events = $this->app->make(Dispatcher::class);

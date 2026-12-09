@@ -43,12 +43,20 @@ The service provider is auto-discovered. Requires PHP 8.3+ and Laravel 12 or 13.
 
 ### Install only the parts you use
 
-Cogent is one package, split into surfaces. `core` is everything except the optional add-ons. `api-versioning` adds [API version migrations](docs/api-versioning.md). With [`webong/composer-source-plugin`](https://github.com/webong/composer-source-plugin), Composer keeps the surfaces you select and removes the rest from `vendor/webong/cogent`:
+Cogent is one package, split into surfaces. With [`webong/composer-source-plugin`](https://github.com/webong/composer-source-plugin), Composer keeps the surfaces you select and removes the rest from `vendor/webong/cogent`.
+
+| Surface | Adds |
+| --- | --- |
+| `core` | Relations on collections, resource preparation, output and response caching, cache events, the render guard, the PHPStan extension for cached relation macros |
+| `api-versioning` | [API version migrations](docs/api-versioning.md) (`version.migrate`) |
+| `broadcasting` | `BroadcastsResources`, `BroadcastsAsResource`, `#[Snapshot]`, `#[BroadcastFallback]`, `#[RenderAs]`, broadcast limits, batching and `Cogent::assertBroadcastPayload()` |
+| `query-builder` | `interpret()` with `#[Filterable]` and `#[Sortable]`; needs `spatie/laravel-query-builder` |
+| `api-docs` | `cogent:plans`, OpenAPI and AsyncAPI export; includes `query-builder` |
 
 ```json
 {
     "require": {
-        "webong/cogent": "^0.16",
+        "webong/cogent": "^0.17",
         "webong/composer-source-plugin": "^0.5.1"
     },
     "config": {
@@ -60,7 +68,7 @@ Cogent is one package, split into surfaces. `core` is everything except the opti
         "source-plugin": {
             "projections": {
                 "webong/cogent": {
-                    "surfaces": ["core", "api-versioning"]
+                    "surfaces": ["core", "broadcasting", "api-versioning"]
                 }
             }
         }
@@ -68,7 +76,7 @@ Cogent is one package, split into surfaces. `core` is everything except the opti
 }
 ```
 
-Always select `core`; add-ons are installed alongside it. Composer cannot use a plugin on the run that installs it, so run `composer update` twice the first time, then commit `composer-source.lock`. Without the plugin, the whole package is installed.
+Always select `core`; add-ons are installed alongside it. Using a feature from a surface you left out fails at that call, with a missing class or, for `interpret()`, an undefined method. Composer cannot use a plugin on the run that installs it, so run `composer update` twice the first time, then commit `composer-source.lock`. Without the plugin, or without a `webong/cogent` entry under `projections`, the whole package is installed. An empty `surfaces` list is an error (`must select at least one surface`), not a full install.
 
 ---
 

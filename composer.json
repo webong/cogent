@@ -81,13 +81,62 @@
                         "docs/caching.md"
                     ],
                     "exclude": [
-                        "src/Http/Migrate"
+                        "src/Http/Migrate",
+                        "src/Broadcasting",
+                        "src/Concerns/BroadcastsAsResource.php",
+                        "src/Concerns/BroadcastsResources.php",
+                        "src/Concerns/SerializesPreparedModels.php",
+                        "src/Concerns/SnapshotsBroadcasts.php",
+                        "src/Attributes/BroadcastFallback.php",
+                        "src/Attributes/RenderAs.php",
+                        "src/Attributes/Snapshot.php",
+                        "src/Exceptions/BroadcastTooLargeException.php",
+                        "src/Exceptions/UserReadWhileBroadcastingException.php",
+                        "src/Resources/BroadcastLimit.php",
+                        "src/Testing",
+                        "src/QueryBuilder",
+                        "src/Attributes/Filterable.php",
+                        "src/Attributes/Sortable.php",
+                        "src/Documentation",
+                        "src/Console",
+                        "src/Resources/PlanExporter.php"
                     ]
                 },
                 "api-versioning": {
                     "include": [
                         "src/Http/Migrate",
                         "docs/api-versioning.md"
+                    ]
+                },
+                "broadcasting": {
+                    "include": [
+                        "src/Broadcasting",
+                        "src/Concerns/BroadcastsAsResource.php",
+                        "src/Concerns/BroadcastsResources.php",
+                        "src/Concerns/SerializesPreparedModels.php",
+                        "src/Concerns/SnapshotsBroadcasts.php",
+                        "src/Attributes/BroadcastFallback.php",
+                        "src/Attributes/RenderAs.php",
+                        "src/Attributes/Snapshot.php",
+                        "src/Exceptions/BroadcastTooLargeException.php",
+                        "src/Exceptions/UserReadWhileBroadcastingException.php",
+                        "src/Resources/BroadcastLimit.php",
+                        "src/Testing"
+                    ]
+                },
+                "query-builder": {
+                    "include": [
+                        "src/QueryBuilder",
+                        "src/Attributes/Filterable.php",
+                        "src/Attributes/Sortable.php"
+                    ]
+                },
+                "api-docs": {
+                    "extends": "query-builder",
+                    "include": [
+                        "src/Documentation",
+                        "src/Console",
+                        "src/Resources/PlanExporter.php"
                     ]
                 }
             }
